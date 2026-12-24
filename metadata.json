@@ -1,0 +1,6 @@
+{
+  "name": "StoryRig Studio",
+  "description": "Automated 2D rigged-character animation studio with voiceover, lip-sync, section-level editing, and a zero-card GitHub Actions plus Cloudflare Workers pipeline.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
