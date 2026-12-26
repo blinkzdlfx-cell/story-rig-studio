@@ -1,0 +1,59 @@
+name: Cleanup GitHub Artifact Storage (500 MB Guard)
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_usage_mb:
+        description: "Delete oldest artifacts if total exceeds this MB threshold"
+        required: false
+        default: "380"
+      artifact_name:
+        description: "Optional exact artifact name to delete"
+        required: false
+        default: ""
+  schedule:
+    - cron: "0 3 * * *"
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce 500 MB free-tier storage budget
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAX_MB: ${{ inputs.max_usage_mb || '380' }}
+          TARGET_NAME: ${{ inputs.artifact_name || '' }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          repo = os.environ["REPO"]
+          max_bytes = int(os.environ.get("MAX_MB", "380")) * 1024 * 1024
+          target_name = os.environ.get("TARGET_NAME", "").strip()
+
+          raw = subprocess.check_output(
+              ["gh", "api", f"repos/{repo}/actions/artifacts?per_page=100"], text=True
+          )
+          artifacts = json.loads(raw).get("artifacts", [])
+          artifacts = [a for a in artifacts if not a.get("expired")]
+          artifacts.sort(key=lambda a: a["created_at"])
+
+          total = sum(a.get("size_in_bytes", 0) for a in artifacts)
+          print(f"Current artifact storage: {total / (1024*1024):.1f} MB / 500.0 MB")
+
+          for a in artifacts:
+              if target_name and a["name"] == target_name:
+                  print(f"Deleting requested artifact: {a['name']} ({a['id']})")
+                  subprocess.check_call(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{a['id']}"])
+                  total -= a.get("size_in_bytes", 0)
+              elif not target_name and total > max_bytes:
+                  print(f"Pruning oldest artifact to stay under threshold: {a['name']}")
+                  subprocess.check_call(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{a['id']}"])
+                  total -= a.get("size_in_bytes", 0)
+
+          print(f"Remaining artifact storage: {total / (1024*1024):.1f} MB / 500.0 MB")
+          PY

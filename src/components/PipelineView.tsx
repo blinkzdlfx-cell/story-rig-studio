@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
-import { Copy, Check, Download, ChevronDown } from "lucide-react";
+import { Copy, Check, Download, ChevronDown, FileJson } from "lucide-react";
 import type { PipelineSettings, Project, TtsEngine } from "../types";
-import { generatePipelineFiles } from "../lib/pipelineGenerator";
+import { downloadProjectJsonFile, generatePipelineFiles } from "../lib/pipelineGenerator";
 
 interface PipelineViewProps {
   project: Project;
@@ -43,18 +43,28 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
             Save & Automate for Free
           </h1>
           <p className="mt-1.5 text-sm text-[#94A3B8] max-w-xl leading-relaxed">
-            Run this whole studio on GitHub and Cloudflare Workers with no server and no credit card. Download your ready-to-use setup bundle below.
+            Run this whole studio on GitHub and Cloudflare Workers with no server and no credit card. Download your portable project JSON or full setup bundle below.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onDownloadBundle}
-          disabled={downloading}
-          className="flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold rounded-lg bg-[#F59E0B] hover:bg-[#FBBF24] disabled:opacity-50 text-[#0B0F17] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Download className="w-4 h-4" />
-          {downloading ? "Preparing ZIP…" : "Download Setup Bundle"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => downloadProjectJsonFile(project, settings)}
+            className="flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium rounded-lg bg-[#161F31] hover:bg-[#1F2937] border border-[#334155] text-[#F8FAFC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileJson className="w-4 h-4 text-[#F59E0B]" />
+            Export Project JSON
+          </button>
+          <button
+            type="button"
+            onClick={onDownloadBundle}
+            disabled={downloading}
+            className="flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold rounded-lg bg-[#F59E0B] hover:bg-[#FBBF24] disabled:opacity-50 text-[#0B0F17] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            {downloading ? "Preparing ZIP…" : "Download Setup Bundle"}
+          </button>
+        </div>
       </div>
 
       {/* Simple 3-Step Guide */}
@@ -123,8 +133,8 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
               className="w-full rounded-lg bg-[#0B0F17] border border-[#1F2937] px-3 py-2 text-xs text-[#F8FAFC]"
             >
               <option value={1}>1 day</option>
-              <option value={3}>3 days</option>
-              <option value={7}>7 days (recommended)</option>
+              <option value={3}>3 days (recommended)</option>
+              <option value={7}>7 days</option>
               <option value={14}>14 days</option>
               <option value={30}>30 days</option>
             </select>
@@ -141,7 +151,8 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
               }
               className="w-full rounded-lg bg-[#0B0F17] border border-[#1F2937] px-3 py-2 text-xs text-[#F8FAFC]"
             >
-              <option value="edge">Edge TTS (free & unlimited)</option>
+              <option value="kokoro">Kokoro TTS (open-source neural, Apache-2.0, default)</option>
+              <option value="edge">Edge TTS (free online fallback)</option>
               <option value="piper">Piper TTS (open-source offline)</option>
               <option value="gemini">Gemini TTS</option>
             </select>

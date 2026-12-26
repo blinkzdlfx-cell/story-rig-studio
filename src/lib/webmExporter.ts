@@ -2,20 +2,17 @@ import type { Project } from "../types";
 import { getAudioClip } from "./audioDb";
 import {
   applyVoiceDuckingEnvelope,
-  inferSceneSfx,
   resolveAudioMix,
   scheduleProceduralMusic,
   triggerCartoonSfx,
 } from "./audioEngine";
-import { drawFrame } from "./rigRenderer";
-
-const SCENE_GAP_SEC = 0.18;
+import { drawFrame } from "./svgRasterizer";
+import { buildProjectTimeline } from "./timeline";
 
 /**
  * Exports a real playable WebM preview directly in the browser by stepping
  * the deterministic 2D rig renderer and scheduling decoded WAV scene clips
- * strictly sequentially alongside mood-matched procedural music, cartoon SFX,
- * and automatic voice ducking.
+ * strictly along the authoritative timeline alongside music, SFX, and voice ducking.
  */
 export async function exportProjectWebM(
   project: Project,
@@ -24,7 +21,7 @@ export async function exportProjectWebM(
 ): Promise<{ blob: Blob; filename: string }> {
   const width = project.aspectRatio === "9:16" ? 720 : 1280;
   const height = project.aspectRatio === "9:16" ? 1280 : 720;
-  const fps = 24;
+  const fps: 24 | 30 = project.fps === 30 ? 30 : 24;
 
   const offscreen = document.createElement("canvas");
   offscreen.width = width;
@@ -37,7 +34,7 @@ export async function exportProjectWebM(
   const canvasStream = offscreen.captureStream(fps);
   const mix = resolveAudioMix(project);
 
-  // Decode all scene WAV clips FIRST so each scene's real duration prevents overlapping voices
+  // Decode all scene WAV clips FIRST so each scene's real duration feeds the authoritative timeline
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -62,7 +59,7 @@ export async function exportProjectWebM(
 
   let hasAnyVoice = false;
   const decodedPerScene: (AudioBuffer | null)[] = [];
-  const customDurations: number[] = [];
+  const audioDurations: (number | null)[] = [];
 
   for (const scene of project.scenes) {
     let decoded: AudioBuffer | null = null;
@@ -79,13 +76,11 @@ export async function exportProjectWebM(
       }
     }
     decodedPerScene.push(decoded);
-    const realDur = decoded
-      ? Math.max(scene.durationSec, decoded.duration + SCENE_GAP_SEC)
-      : Math.max(0.8, scene.durationSec);
-    customDurations.push(realDur);
+    audioDurations.push(decoded ? decoded.duration : null);
   }
 
-  const totalDuration = Math.max(0.5, customDurations.reduce((sum, d) => sum + d, 0));
+  const timeline = buildProjectTimeline(project, audioDurations);
+  const totalDuration = Math.max(0.5, timeline.totalDurationSec);
   const includeAudioTrack =
     hasAnyVoice || (mix.musicMood !== "none" && mix.musicVolume > 0.01) || mix.sfxVolume > 0.01;
 
@@ -116,35 +111,28 @@ export async function exportProjectWebM(
 
   recorder.start(100);
 
-  // Schedule decoded voiceover clips strictly back-to-back with soft 20ms click-free fades
+  // Schedule decoded voiceover clips strictly on authoritative timeline scene boundaries
   const startAudioTime = audioCtx.currentTime + 0.08;
-  const speechWindows: { startOffset: number; endOffset: number }[] = [];
-  let sceneCursor = 0;
 
-  for (let i = 0; i < project.scenes.length; i++) {
-    const scene = project.scenes[i];
+  for (let i = 0; i < timeline.scenes.length; i++) {
+    const entry = timeline.scenes[i];
     const decoded = decodedPerScene[i];
 
-    // Trigger scene-opening cartoon SFX cue
-    if (mix.sfxVolume > 0.01) {
+    // Trigger scene-opening cartoon SFX cue at authoritative sfxAtSec
+    if (mix.sfxVolume > 0.01 && entry.sfxCue !== "none") {
       try {
-        const cue = inferSceneSfx(scene, project, i);
-        triggerCartoonSfx(audioCtx, sfxGain, cue, startAudioTime + sceneCursor + 0.04);
+        triggerCartoonSfx(audioCtx, sfxGain, entry.sfxCue, startAudioTime + entry.sfxAtSec);
       } catch {
         // ignore SFX scheduling error
       }
     }
 
     if (decoded) {
-      speechWindows.push({
-        startOffset: sceneCursor,
-        endOffset: sceneCursor + decoded.duration,
-      });
       try {
         const src = audioCtx.createBufferSource();
         src.buffer = decoded;
         const gain = audioCtx.createGain();
-        const tStart = startAudioTime + sceneCursor;
+        const tStart = startAudioTime + entry.voiceStartSec;
         const tEnd = tStart + decoded.duration;
         gain.gain.setValueAtTime(0.001, tStart);
         gain.gain.linearRampToValueAtTime(1, tStart + Math.min(0.02, decoded.duration * 0.1));
@@ -157,19 +145,18 @@ export async function exportProjectWebM(
         // ignore voice scheduling error
       }
     }
-    sceneCursor += customDurations[i];
   }
 
   // Schedule procedural background music bed with smooth automatic voice ducking
   if (mix.musicMood !== "none" && mix.musicVolume > 0.01) {
     try {
-      scheduleProceduralMusic(audioCtx, musicGain, mix.musicMood, startAudioTime, totalDuration + 0.25);
+      scheduleProceduralMusic(audioCtx, musicGain, mix.musicMood, startAudioTime, totalDuration + 0.2);
       applyVoiceDuckingEnvelope(
         musicGain.gain,
         mix.musicVolume,
         mix.duckingEnabled,
         startAudioTime,
-        speechWindows
+        timeline.speechWindows
       );
     } catch {
       // ignore music scheduling error
@@ -178,21 +165,30 @@ export async function exportProjectWebM(
 
   const t0 = performance.now();
   await new Promise<void>((resolve) => {
-    const tick = () => {
+    let busy = false;
+    const tick = async () => {
       const elapsed = (performance.now() - t0) / 1000;
       const clamped = Math.min(totalDuration, elapsed);
-      drawFrame(ctx, project, clamped, width, height, {
-        showCaptions: options.showCaptions,
-        customDurations,
-      });
+      if (!busy) {
+        busy = true;
+        try {
+          await drawFrame(ctx, project, clamped, width, height, {
+            showCaptions: options.showCaptions,
+            timeline,
+          });
+        } catch {
+          // keep capture moving if a single SVG decode throws
+        }
+        busy = false;
+      }
       onProgress?.(Math.min(99, Math.round((clamped / totalDuration) * 100)));
       if (elapsed >= totalDuration) {
         resolve();
         return;
       }
-      requestAnimationFrame(tick);
+      requestAnimationFrame(() => void tick());
     };
-    requestAnimationFrame(tick);
+    requestAnimationFrame(() => void tick());
   });
 
   recorder.stop();

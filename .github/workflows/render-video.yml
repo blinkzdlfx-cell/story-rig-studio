@@ -1,0 +1,101 @@
+name: Render 2D Animation
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_path:
+        description: "Path to project JSON inside repo"
+        required: false
+        default: "projects/sample-story.json"
+      tts_engine:
+        description: "Voice engine (kokoro, edge, piper, or gemini)"
+        required: false
+        default: "kokoro"
+      publish_release:
+        description: "Also upload final MP4 to GitHub Releases"
+        type: boolean
+        required: false
+        default: false
+  push:
+    paths:
+      - "projects/*.json"
+      - "scripts/**"
+      - "src/lib/**"
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg, Playwright Chromium, Rhubarb Lip Sync, and Kokoro TTS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg jq unzip curl
+          npm ci || npm install --no-save esbuild playwright
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          pip install --quiet kokoro soundfile edge-tts numpy
+          RHUBARB_VER="1.13.0"
+          curl -fsSL "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v${RHUBARB_VER}/Rhubarb-Lip-Sync-${RHUBARB_VER}-Linux.zip" -o /tmp/rhubarb.zip
+          unzip -q /tmp/rhubarb.zip -d /tmp/rhubarb
+          sudo install -m 0755 "/tmp/rhubarb/Rhubarb-Lip-Sync-${RHUBARB_VER}-Linux/rhubarb" /usr/local/bin/rhubarb
+          rm -rf /tmp/rhubarb /tmp/rhubarb.zip
+
+      - name: Restore incremental scene & audio cache
+        uses: actions/cache@v4
+        with:
+          path: .scene-cache
+          key: storyrig-scenes-${{ hashFiles('projects/*.json', 'src/lib/timeline.ts', 'src/lib/rigRenderer.ts') }}
+          restore-keys: |
+            storyrig-scenes-
+
+      - name: Generate voiceovers, lip-sync visemes, timeline, and master audio mix
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 scripts/generate-tts-and-lipsync.py \
+            "${{ inputs.project_path || 'projects/sample-story.json' }}" \
+            "${{ inputs.tts_engine || 'kokoro' }}" \
+            ".scene-cache"
+
+      - name: Render changed scenes via bundled StoryRigRenderer + FFmpeg + ffprobe
+        run: |
+          node scripts/render-scene.mjs \
+            "${{ inputs.project_path || 'projects/sample-story.json' }}" \
+            ".scene-cache" \
+            "output"
+
+      - name: Upload finished MP4 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: storyrig-render-${{ github.run_number }}
+          path: output/final.mp4
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Optional archive to GitHub Release
+        if: ${{ inputs.publish_release == true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="video-r${{ github.run_number }}"
+          gh release create "$TAG" output/final.mp4 \
+            --title "StoryRig Render (Run ${{ github.run_number }})" \
+            --notes "Rendered automatically with StoryRig Studio."

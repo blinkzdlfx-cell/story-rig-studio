@@ -58,7 +58,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     setCustomDurationText(formatDurationLabel(parsed.seconds));
     setDurationNote(
       parsed.clamped
-        ? `Adjusted to ${formatDurationLabel(parsed.seconds)} (supported range: 15s–5m).`
+        ? `Adjusted to ${formatDurationLabel(parsed.seconds)} (supported range: 15s–10m).`
         : ""
     );
   };
@@ -322,8 +322,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               className="w-full rounded-lg bg-[#0B0F17] border border-[#1F2937] px-2.5 py-2 text-xs text-[#F8FAFC]"
             >
               <option value={1}>1 day</option>
-              <option value={3}>3 days</option>
-              <option value={7}>7 days (recommended)</option>
+              <option value={3}>3 days (recommended)</option>
+              <option value={7}>7 days</option>
               <option value={14}>14 days</option>
               <option value={30}>30 days</option>
             </select>

@@ -15,23 +15,33 @@ import {
   Check,
   RefreshCw,
 } from "lucide-react";
+import { Player, type PlayerRef } from "@remotion/player";
 import type { AspectRatio, AudioMixSettings, MusicMood, Project } from "../types";
 import { getAudioClip } from "../lib/audioDb";
 import {
   MUSIC_MOOD_OPTIONS,
-  inferSceneSfx,
   resolveAudioMix,
   scheduleProceduralMusic,
   triggerCartoonSfx,
 } from "../lib/audioEngine";
 import { formatTime } from "../lib/lipsync";
-import { drawFrame, findSceneAtTime } from "../lib/rigRenderer";
+import {
+  RemotionStoryComposition,
+  type RemotionStoryCompositionProps,
+} from "../remotion/StoryComposition";
+import { buildProjectTimeline, findTimelineSceneAtTime } from "../lib/timeline";
 import { downloadEpisodeThumbnailPng } from "../lib/thumbnailExporter";
 import { exportProjectWebM } from "../lib/webmExporter";
+import { ShimmerText, ShimmerWaveBars, SkeletonLines } from "./ShimmerActivity";
 
 // Global single-player coordinator so two video cards in chat never talk over each other
 let stopCurrentlyPlayingCard: (() => void) | null = null;
-const SCENE_GAP_SEC = 0.18;
+
+const REMOTION_PLAYER_STYLE: React.CSSProperties = {
+  width: "100%",
+  height: "100%",
+  display: "block",
+};
 
 interface ChatVideoCardProps {
   project: Project;
@@ -56,7 +66,8 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
   onGeneratePostKit,
   generatingPostKit = false,
 }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const playerRef = useRef<PlayerRef | null>(null);
+  const lastSeekFrameRef = useRef<number>(-1);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const urlCacheRef = useRef<Map<string, string>>(new Map());
   const projectRef = useRef(project);
@@ -103,31 +114,9 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
     }
   }, [mix]);
 
-  // Measure real per-scene durations so voiceovers never clip or climb over each other
-  const sceneDurations = useMemo(
-    () =>
-      project.scenes.map((s) =>
-        s.audio.blobKey && s.audio.durationSec > 0.4
-          ? Math.max(s.durationSec, s.audio.durationSec + SCENE_GAP_SEC)
-          : Math.max(0.8, s.durationSec)
-      ),
-    [project.scenes]
-  );
-
-  const sceneOffsets = useMemo(() => {
-    const out: number[] = [];
-    let cursor = 0;
-    for (const d of sceneDurations) {
-      out.push(cursor);
-      cursor += d;
-    }
-    return out;
-  }, [sceneDurations]);
-
-  const totalDuration = useMemo(
-    () => Math.max(0.5, sceneDurations.reduce((sum, d) => sum + d, 0)),
-    [sceneDurations]
-  );
+  // Single authoritative timeline shared identically with WebM and CI MP4 export
+  const timeline = useMemo(() => buildProjectTimeline(project), [project]);
+  const totalDuration = Math.max(0.5, timeline.totalDurationSec);
 
   const stageW = project.aspectRatio === "9:16" ? 540 : 1280;
   const stageH = project.aspectRatio === "9:16" ? 960 : 720;
@@ -172,17 +161,32 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
     };
   }, [stopAudioImmediately, stopLiveBed, stopThisCard]);
 
-  // Draw deterministic frame synced to exact scene durations
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    drawFrame(ctx, project, playhead, stageW, stageH, {
+  const remotionInputProps = useMemo<RemotionStoryCompositionProps>(
+    () => ({
+      project,
+      timeline,
       showCaptions: captions,
-      customDurations: sceneDurations,
-    });
-  }, [project, playhead, stageW, stageH, captions, sceneDurations]);
+    }),
+    [project, timeline, captions]
+  );
+
+  // Sync Remotion Player frame deterministically to our audio-master playhead
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player) return;
+    const safeFps = Number.isFinite(timeline.fps) && timeline.fps > 0 ? timeline.fps : 24;
+    const totalFrames = Number.isFinite(timeline.totalFrames) ? Math.max(12, timeline.totalFrames) : 12;
+    const safePlayhead = Number.isFinite(playhead) ? Math.max(0, playhead) : 0;
+    const targetFrame = Math.max(0, Math.min(totalFrames - 1, Math.round(safePlayhead * safeFps)));
+    if (
+      Number.isFinite(targetFrame) &&
+      lastSeekFrameRef.current !== targetFrame &&
+      player.getCurrentFrame() !== targetFrame
+    ) {
+      lastSeekFrameRef.current = targetFrame;
+      player.seekTo(targetFrame);
+    }
+  }, [playhead, timeline.fps, timeline.totalFrames]);
 
   // Keep mute synced cleanly
   useEffect(() => {
@@ -200,20 +204,24 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
     gainNode.gain.setTargetAtTime(target, ctx.currentTime, speaking ? 0.08 : 0.18);
   }, []);
 
-  const playSceneSfxIfNeeded = useCallback((sceneIdx: number) => {
-    if (lastSfxSceneRef.current === sceneIdx) return;
-    lastSfxSceneRef.current = sceneIdx;
-    const ctx = liveAudioCtxRef.current;
-    const sfxGain = sfxGainRef.current;
-    const scene = projectRef.current.scenes[sceneIdx];
-    if (!ctx || !sfxGain || !scene || mixRef.current.sfxVolume <= 0.01) return;
-    try {
-      const cue = inferSceneSfx(scene, projectRef.current, sceneIdx);
-      triggerCartoonSfx(ctx, sfxGain, cue, ctx.currentTime + 0.02);
-    } catch {
-      // ignore SFX playback errors
-    }
-  }, []);
+  const playSceneSfxIfNeeded = useCallback(
+    (sceneIdx: number) => {
+      if (lastSfxSceneRef.current === sceneIdx) return;
+      lastSfxSceneRef.current = sceneIdx;
+      const ctx = liveAudioCtxRef.current;
+      const sfxGain = sfxGainRef.current;
+      const entry = timeline.scenes[sceneIdx];
+      if (!ctx || !sfxGain || !entry || entry.sfxCue === "none" || mixRef.current.sfxVolume <= 0.01) {
+        return;
+      }
+      try {
+        triggerCartoonSfx(ctx, sfxGain, entry.sfxCue, ctx.currentTime + 0.02);
+      } catch {
+        // ignore SFX playback errors
+      }
+    },
+    [timeline]
+  );
 
   // Audio-master playback engine with sequential voices + procedural music bed + SFX + ducking
   useEffect(() => {
@@ -236,11 +244,11 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
 
     // Locate starting scene & local offset from current playhead
     const startT = playhead >= totalDuration - 0.05 ? 0 : Math.max(0, playhead);
-    const startHit = findSceneAtTime(projectRef.current, startT, sceneDurations);
-    const currentIdx = startHit ? startHit.sceneIndex : 0;
+    const startHit = findTimelineSceneAtTime(projectRef.current, timeline, startT);
+    const currentIdx = startHit ? startHit.entry.sceneIndex : 0;
     const pendingLocalStart = startHit ? startHit.localTimeSec : 0;
 
-    if (startT === 0) setPlayhead(0);
+    if (startT === 0 && playhead !== 0) setPlayhead(0);
 
     // Boot live procedural music + SFX mixer when unmuted
     stopLiveBed();
@@ -298,8 +306,9 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
       }
 
       const scene = scenes[sceneIdx];
-      const sceneOffset = sceneOffsets[sceneIdx] ?? 0;
-      const scheduledDur = sceneDurations[sceneIdx] ?? Math.max(0.8, scene.durationSec);
+      const entry = timeline.scenes[sceneIdx];
+      const sceneOffset = entry ? entry.startSec : 0;
+      const scheduledDur = entry ? entry.durationSec : Math.max(0.8, scene.durationSec);
       const blobKey = scene.audio.blobKey;
 
       stopAudioImmediately();
@@ -337,7 +346,12 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
       const el = audioRef.current;
       if (!el) return;
 
-      const knownAudioDur = scene.audio.durationSec > 0 ? scene.audio.durationSec : scheduledDur;
+      const knownAudioDur =
+        entry && entry.voiceDurationSec > 0
+          ? entry.voiceDurationSec
+          : scene.audio.durationSec > 0
+          ? scene.audio.durationSec
+          : scheduledDur;
       if (startLocalSec >= knownAudioDur) {
         runSilentFallback(startLocalSec, scheduledDur);
         return;
@@ -376,9 +390,10 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
         if (audioFinished) {
           const gapElapsed = (now - gapStartedAt) / 1000;
           const tailDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : knownAudioDur;
+          const remainingTail = Math.max(0, scheduledDur - tailDur);
           const local = Math.min(scheduledDur, tailDur + gapElapsed);
           setPlayhead(sceneOffset + local);
-          if (gapElapsed >= SCENE_GAP_SEC) {
+          if (gapElapsed >= remainingTail) {
             void runScene(sceneIdx + 1, 0);
             return;
           }
@@ -407,8 +422,7 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
     muted,
     mix.musicMood,
     totalDuration,
-    sceneDurations,
-    sceneOffsets,
+    timeline,
     stopAudioImmediately,
     stopLiveBed,
     stopThisCard,
@@ -485,7 +499,7 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
     const idx = project.scenes.findIndex((s) => s.id === sceneId);
     if (idx === -1) return;
     stopThisCard();
-    setPlayhead((sceneOffsets[idx] ?? 0) + 0.01);
+    setPlayhead((timeline.scenes[idx]?.startSec ?? 0) + 0.01);
   };
 
   const voicedCount = project.scenes.filter((s) => Boolean(s.audio.blobKey)).length;
@@ -499,7 +513,14 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
       {/* Title row */}
       <div className="px-4 py-3 flex items-center justify-between gap-3 border-b border-[#1F2937]">
         <div className="min-w-0">
-          <div className="text-sm font-semibold text-[#F8FAFC] truncate">{project.title}</div>
+          <div className="flex items-center gap-2">
+            <div className="text-sm font-semibold text-[#F8FAFC] truncate">{project.title}</div>
+            {project.scriptApproved === false && (
+              <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/40 shrink-0">
+                Needs Review
+              </span>
+            )}
+          </div>
           <div className="text-xs text-[#94A3B8]">
             {project.scenes.length} scenes · {Math.round(totalDuration)}s ·{" "}
             {project.aspectRatio === "16:9" ? "16:9 YouTube" : "9:16 Shorts"}
@@ -540,18 +561,47 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
               : "w-full aspect-[16/9]"
           }`}
         >
-          <canvas
-            ref={canvasRef}
-            width={stageW}
-            height={stageH}
+          <div
             onClick={handleTogglePlay}
-            className="w-full h-full object-contain block cursor-pointer"
-          />
+            className="w-full h-full cursor-pointer"
+          >
+            <Player
+              ref={playerRef}
+              component={RemotionStoryComposition}
+              inputProps={remotionInputProps}
+              durationInFrames={Math.max(12, timeline.totalFrames)}
+              compositionWidth={stageW}
+              compositionHeight={stageH}
+              fps={timeline.fps}
+              controls={false}
+              clickToPlay={false}
+              showVolumeControls={false}
+              allowFullscreen={false}
+              acknowledgeRemotionLicense
+              style={REMOTION_PLAYER_STYLE}
+            />
+          </div>
           {exporting && (
-            <div className="absolute inset-0 bg-[#0B0F17]/80 flex flex-col items-center justify-center gap-2.5 text-center">
-              <Loader2 className="w-6 h-6 text-[#F59E0B] animate-spin" />
-              <div className="text-xs font-medium text-[#F8FAFC]">
-                Mixing &amp; saving video ({exportPct}%)
+            <div className="absolute inset-0 bg-[#0B0F17]/85 backdrop-blur-[2px] flex flex-col items-center justify-center gap-3 text-center px-4">
+              <div className="px-4 py-3 rounded-xl border border-[#1F2937] bg-[#111827] flex flex-col items-center gap-2 max-w-xs w-full">
+                <ShimmerWaveBars bars={6} />
+                <ShimmerText className="text-xs">
+                  Mixing &amp; saving video ({exportPct}%)
+                </ShimmerText>
+                <div className="w-full h-1.5 rounded-full bg-[#1F2937] overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] transition-all duration-150"
+                    style={{ width: `${Math.max(4, Math.min(100, exportPct))}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+          {!exporting && isBusy && (
+            <div className="absolute inset-0 bg-[#0B0F17]/75 backdrop-blur-[1px] flex items-center justify-center px-4">
+              <div className="px-3.5 py-2.5 rounded-xl border border-[#1F2937] bg-[#111827] flex items-center gap-2.5">
+                <ShimmerWaveBars bars={4} />
+                <ShimmerText className="text-xs">Updating episode scenes…</ShimmerText>
               </div>
             </div>
           )}
@@ -743,10 +793,10 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
             type="button"
             onClick={() => void handleDownloadThumbnail()}
             disabled={downloadingThumb}
-            className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md border bg-[#111827] border-[#1F2937] text-[#CBD5E1] hover:text-[#F8FAFC] hover:border-[#334155] whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md border bg-[#111827] border-[#1F2937] text-[#CBD5E1] hover:text-[#F8FAFC] hover:border-[#334155] whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-70"
           >
             <ImageIcon className="w-3 h-3" />
-            {downloadingThumb ? "Saving…" : "Thumbnail"}
+            {downloadingThumb ? <ShimmerText className="text-[11px]">Saving…</ShimmerText> : "Thumbnail"}
           </button>
 
           <div className="w-px h-4 bg-[#1F2937] shrink-0 mx-0.5" />
@@ -795,7 +845,17 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
             )}
           </div>
 
-          {project.postKit ? (
+          {generatingPostKit ? (
+            <div className="space-y-3 rounded-xl border border-[#1F2937] bg-[#111827] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <ShimmerText className="text-xs">
+                  Writing Post Kit, hooks &amp; Shorts cuts…
+                </ShimmerText>
+                <ShimmerWaveBars bars={4} />
+              </div>
+              <SkeletonLines lines={4} />
+            </div>
+          ) : project.postKit ? (
             <div className="space-y-2.5">
               {(
                 [
@@ -835,10 +895,58 @@ export const ChatVideoCard: React.FC<ChatVideoCardProps> = ({
                     </button>
                   </div>
                 ))}
+
+              {project.postKit.shortsCuts && project.postKit.shortsCuts.length > 0 && (
+                <div className="pt-2 border-t border-[#1F2937] space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#FBBF24]">
+                    Suggested Shorts Cuts ({project.postKit.shortsCuts.length})
+                  </div>
+                  {project.postKit.shortsCuts.map((cut, cIdx) => {
+                    const targetScene = project.scenes[cut.startSceneIndex];
+                    return (
+                      <div
+                        key={`cut_${cIdx}`}
+                        className="flex items-start justify-between gap-3 p-2.5 rounded-lg bg-[#111827] border border-[#1F2937]"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-xs font-medium text-[#F8FAFC]">{cut.title}</div>
+                          <div className="text-[11px] text-[#94A3B8]">{cut.hook}</div>
+                          <div className="text-[10px] font-mono text-[#64748B]">
+                            Scenes {cut.startSceneIndex + 1}–{cut.endSceneIndex + 1} · ~{cut.estimatedDurationSec}s
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {targetScene && (
+                            <button
+                              type="button"
+                              onClick={() => jumpToScene(targetScene.id)}
+                              className="px-2 py-1 text-[11px] font-medium rounded-md bg-[#161F31] hover:bg-[#1F2937] text-[#F59E0B] cursor-pointer"
+                            >
+                              Jump
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyText(`cut_${cIdx}`, `${cut.title}\n${cut.hook}`)}
+                            className="p-1.5 rounded-md text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1F2937] cursor-pointer"
+                            aria-label="Copy Shorts hook"
+                          >
+                            {copiedField === `cut_${cIdx}` ? (
+                              <Check className="w-3.5 h-3.5 text-[#34D399]" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           ) : (
             <div className="text-xs text-[#94A3B8]">
-              Click <span className="text-[#F8FAFC] font-medium">Generate</span> to create a title, hook, description, hashtags, and hero thumbnail headline for this episode.
+              Click <span className="text-[#F8FAFC] font-medium">Generate</span> to create a title, hook, description, hashtags, Shorts cuts, and hero thumbnail headline for this episode.
             </div>
           )}
         </div>

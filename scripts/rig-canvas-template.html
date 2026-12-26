@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>StoryRig Headless Canvas Runner</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #0B0F17;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+  <script>
+    window.renderStoryRigProjectFrame = function (project, timeline, globalTimeSec, width, height, options) {
+      if (!window.StoryRigRenderer || typeof window.StoryRigRenderer.drawFrame !== "function") {
+        throw new Error("StoryRigRenderer bundle is not loaded in headless template.");
+      }
+      var canvas = document.getElementById("stage");
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      var ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Unable to acquire 2D context on #stage canvas.");
+      return window.StoryRigRenderer.drawFrame(ctx, project, globalTimeSec, width, height, {
+        showCaptions: !options || options.showCaptions !== false,
+        timeline: timeline || undefined,
+      });
+    };
+  </script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import type { Project } from "../types";
-import { drawFrame } from "./rigRenderer";
+import { drawFrame } from "./svgRasterizer";
+import { buildProjectTimeline } from "./timeline";
 
 /**
  * Generates a sharp YouTube (1280x720) or Shorts (720x1280) thumbnail PNG directly
@@ -19,6 +20,7 @@ export async function downloadEpisodeThumbnailPng(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Could not create thumbnail canvas.");
 
+  const timeline = buildProjectTimeline(project);
   const idx = Math.max(
     0,
     Math.min(
@@ -26,14 +28,13 @@ export async function downloadEpisodeThumbnailPng(
       options?.sceneIndex ?? project.postKit?.thumbnailSceneIndex ?? 0
     )
   );
-  let startSec = 0;
-  for (let i = 0; i < idx; i++) {
-    startSec += Math.max(0.5, project.scenes[i].durationSec);
-  }
-  const heroTime = startSec + Math.max(0.8, (project.scenes[idx]?.durationSec ?? 4) * 0.42);
+  const entry = timeline.scenes[idx];
+  const heroTime = entry
+    ? entry.startSec + Math.min(entry.durationSec * 0.65, Math.max(0.5, entry.durationSec * 0.42))
+    : 0;
 
   // Render clean hero frame without bottom subtitles
-  drawFrame(ctx, project, heroTime, width, height, { showCaptions: false });
+  await drawFrame(ctx, project, heroTime, width, height, { showCaptions: false, timeline });
 
   // Slight dramatic top/bottom contrast vignette so thumbnail headline pops on feeds
   const grad = ctx.createLinearGradient(0, 0, 0, height);

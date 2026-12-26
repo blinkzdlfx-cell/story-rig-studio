@@ -1,5 +1,5 @@
 import type { Character, PipelineSettings, Project, Scene } from "../types";
-import { computeSceneHash, estimateProjectMp4Bytes, generateTextVisemes } from "./lipsync";
+import { computeAudioHash, computeSceneHash, estimateProjectMp4Bytes, generateTextVisemes } from "./lipsync";
 
 export const STARTER_PROMPTS = [
   "A clever fox baker and a sleepy robot compete to invent the fluffiest midnight croissant before sunrise.",
@@ -10,11 +10,11 @@ export const STARTER_PROMPTS = [
 export const DEFAULT_PIPELINE_SETTINGS: PipelineSettings = {
   githubRepo: "your-username/storyrig-engine",
   repoVisibility: "public",
-  retentionDays: 7,
+  retentionDays: 3,
   publishToReleases: false,
   autoDeleteArtifactsAfterRelease: true,
   workerName: "storyrig-studio-worker",
-  defaultTtsEngine: "edge",
+  defaultTtsEngine: "kokoro",
 };
 
 export function createStarterProject(): Project {
@@ -23,10 +23,14 @@ export function createStarterProject(): Project {
       id: "char_pip",
       name: "Pip",
       role: "Cheerful fox head baker",
+      personality: "Upbeat, quick-thinking perfectionist",
       voiceName: "Puck",
       edgeVoiceId: "en-US-AriaNeural",
+      kokoroVoiceId: "am_adam",
+      speakingRate: 1.02,
       pitchOffset: 4,
       rig: {
+        species: "fox",
         bodyShape: "slim",
         heightScale: 0.96,
         skinColor: "#F97316",
@@ -37,16 +41,21 @@ export function createStarterProject(): Project {
         accentColor: "#FEF3C7",
         eyeStyle: "round",
         accessory: "scarf",
+        defaultView: "three_quarter",
       },
     },
     {
       id: "char_volt",
       name: "Volt",
       role: "Calm sleepy robot barista",
+      personality: "Deadpan, ultra-precise math nerd",
       voiceName: "Charon",
       edgeVoiceId: "en-US-GuyNeural",
+      kokoroVoiceId: "am_michael",
+      speakingRate: 0.95,
       pitchOffset: -6,
       rig: {
+        species: "robot",
         bodyShape: "broad",
         heightScale: 1.04,
         skinColor: "#CBD5E1",
@@ -57,6 +66,7 @@ export function createStarterProject(): Project {
         accentColor: "#38BDF8",
         eyeStyle: "visor",
         accessory: "antenna",
+        defaultView: "three_quarter",
       },
     },
   ];
@@ -72,8 +82,8 @@ export function createStarterProject(): Project {
       speakerCharacterId: "char_pip",
       voiceStyle: "Bright, excited storyteller",
       activeCharacters: [
-        { characterId: "char_pip", slot: "left", facing: "right", pose: "excited", emotion: "happy" },
-        { characterId: "char_volt", slot: "right", facing: "left", pose: "idle", emotion: "neutral" },
+        { characterId: "char_pip", slot: "left", facing: "right", pose: "excited", emotion: "happy", viewAngle: "three_quarter" },
+        { characterId: "char_volt", slot: "right", facing: "left", pose: "idle", emotion: "neutral", viewAngle: "three_quarter" },
       ],
       background: {
         preset: "bakery_interior",
@@ -109,8 +119,8 @@ export function createStarterProject(): Project {
       speakerCharacterId: "char_volt",
       voiceStyle: "Dry, sleepy, deadpan humor",
       activeCharacters: [
-        { characterId: "char_pip", slot: "left", facing: "right", pose: "thinking", emotion: "surprised" },
-        { characterId: "char_volt", slot: "right", facing: "left", pose: "point", emotion: "focused" },
+        { characterId: "char_pip", slot: "left", facing: "right", pose: "thinking", emotion: "surprised", viewAngle: "three_quarter" },
+        { characterId: "char_volt", slot: "right", facing: "left", pose: "point", emotion: "focused", viewAngle: "three_quarter" },
       ],
       background: {
         preset: "bakery_interior",
@@ -125,6 +135,38 @@ export function createStarterProject(): Project {
         zoomStart: 1.02,
         zoomEnd: 1.08,
       },
+      beats: [
+        {
+          id: "beat_s2_1",
+          startSec: 0.6,
+          endSec: 2.8,
+          actionDescription: "Volt points at the glowing oven timer.",
+          actorId: "char_volt",
+          targetPropId: "timer",
+          action: "point",
+          emotion: "focused",
+        },
+        {
+          id: "beat_s2_2",
+          startSec: 2.8,
+          endSec: 4.4,
+          actionDescription: "Pip reacts with surprised amusement.",
+          actorId: "char_pip",
+          action: "react",
+          emotion: "surprised",
+        },
+      ],
+      explainerVisuals: [
+        {
+          id: "exp_s2_lift",
+          type: "large_number",
+          title: "Float Odds",
+          valueLabel: "40%",
+          placement: "top_left",
+          startSec: 0.8,
+          endSec: 4.9,
+        },
+      ],
       audio: {
         mimeType: "audio/wav",
         durationSec: 5.4,
@@ -146,7 +188,7 @@ export function createStarterProject(): Project {
       speakerCharacterId: "char_pip",
       voiceStyle: "Urgent playful whisper",
       activeCharacters: [
-        { characterId: "char_pip", slot: "center", facing: "right", pose: "wave", emotion: "surprised" },
+        { characterId: "char_pip", slot: "center", facing: "right", pose: "wave", emotion: "surprised", viewAngle: "three_quarter" },
       ],
       background: {
         preset: "rainy_alley",
@@ -182,8 +224,8 @@ export function createStarterProject(): Project {
       speakerCharacterId: "char_volt",
       voiceStyle: "Warm, proud, relaxed closing",
       activeCharacters: [
-        { characterId: "char_pip", slot: "left", facing: "right", pose: "excited", emotion: "happy" },
-        { characterId: "char_volt", slot: "right", facing: "left", pose: "wave", emotion: "happy" },
+        { characterId: "char_pip", slot: "left", facing: "right", pose: "excited", emotion: "happy", viewAngle: "three_quarter" },
+        { characterId: "char_volt", slot: "right", facing: "left", pose: "wave", emotion: "happy", viewAngle: "three_quarter" },
       ],
       background: {
         preset: "rooftop_skyline",
@@ -211,9 +253,16 @@ export function createStarterProject(): Project {
     },
   ];
 
-  const scenes: Scene[] = rawScenes.map((s) => ({
+  const scenes: Scene[] = rawScenes.map((s, idx) => ({
     ...s,
-    contentHash: computeSceneHash(s, characters, "16:9"),
+    audioHash: computeAudioHash(s, characters, "kokoro", "gemini-3.8-flash-lite-tts"),
+    contentHash: computeSceneHash(s, characters, "16:9", {
+      fps: 24,
+      sceneIndex: idx,
+      totalScenes: rawScenes.length,
+      ttsEngine: "kokoro",
+      geminiTtsModel: "gemini-3.8-flash-lite-tts",
+    }),
     renderStatus: "cached",
   }));
 
@@ -228,14 +277,15 @@ export function createStarterProject(): Project {
     fps: 24,
     stylePreset: "storybook",
     targetDurationSec: 30,
-    ttsEngine: "edge",
+    ttsEngine: "kokoro",
     geminiTtsModel: "gemini-3.8-flash-lite-tts",
+    scriptApproved: true,
     characters,
     scenes,
     storage: {
       exported: false,
       estimatedMp4Bytes: 0,
-      retentionDays: 7,
+      retentionDays: 3,
       publishRelease: false,
     },
     createdAt: now,

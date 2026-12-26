@@ -118,7 +118,7 @@ export const ProjectsStorageView: React.FC<ProjectsStorageViewProps> = ({
               className="rounded-md bg-[#0B0F17] border border-[#1F2937] px-2 py-1 text-xs text-[#F8FAFC]"
             >
               <option value={1}>1 day</option>
-              <option value={3}>3 days</option>
+              <option value={3}>3 days (recommended)</option>
               <option value={7}>7 days</option>
               <option value={14}>14 days</option>
               <option value={30}>30 days</option>

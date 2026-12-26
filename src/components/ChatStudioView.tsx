@@ -21,12 +21,15 @@ import {
   type StudioMode,
   type StudioSettings,
   type VoiceName,
+  type WorkflowActivityState,
 } from "../types";
 import { STARTER_PROMPTS } from "../lib/starterData";
+import { formatElapsedTime } from "../lib/speechTextCleanup";
 import { useVoiceRecorder } from "../hooks/useVoiceRecorder";
 import { ChatVideoCard } from "./ChatVideoCard";
 import { GuidedStepCard } from "./GuidedStepCard";
 import { SectionEditor } from "./SectionEditor";
+import { WorkflowActivityCard } from "./ShimmerActivity";
 
 export interface ChatMessage {
   id: string;
@@ -56,12 +59,14 @@ interface ChatStudioViewProps {
   onGuidedCancel: () => void;
   isGenerating: boolean;
   progressLabel: string;
+  chatActivity: WorkflowActivityState | null;
   onSendMessage: (text: string) => Promise<void>;
   onStopGeneration: () => void;
   onEditUserMessage: (messageId: string, newText: string) => Promise<void>;
   onRetryMessage: (assistantMessageId: string) => Promise<void>;
   onUpdateScene: (sceneId: string, updater: (scene: Scene) => Scene) => void;
   onDeleteScene: (sceneId: string) => void;
+  onReuseSceneNext?: (sceneId: string) => void;
   onRewriteScene: (sceneId: string, instruction: string) => Promise<void>;
   onGenerateVoice: (sceneId: string) => Promise<void>;
   rewritingSceneId: string | null;
@@ -73,6 +78,16 @@ interface ChatStudioViewProps {
   onGeneratePostKit: (projectId: string) => Promise<void>;
   generatingPostKitProjectId: string | null;
   onNotify: (msg: string, tone?: "info" | "success" | "error") => void;
+}
+
+const COMPOSER_DRAFT_KEY = "storyrig_composer_draft_v1";
+
+function loadComposerDraft(): string {
+  try {
+    return localStorage.getItem(COMPOSER_DRAFT_KEY) ?? "";
+  } catch {
+    return "";
+  }
 }
 
 export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
@@ -94,12 +109,14 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
   onGuidedCancel,
   isGenerating,
   progressLabel,
+  chatActivity,
   onSendMessage,
   onStopGeneration,
   onEditUserMessage,
   onRetryMessage,
   onUpdateScene,
   onDeleteScene,
+  onReuseSceneNext,
   onRewriteScene,
   onGenerateVoice,
   rewritingSceneId,
@@ -112,7 +129,7 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
   generatingPostKitProjectId,
   onNotify,
 }) => {
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState<string>(() => loadComposerDraft());
   const [isExpanded, setIsExpanded] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
@@ -122,9 +139,27 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const expandedAtLenRef = useRef<number | null>(null);
+  const isExpandedRef = useRef(isExpanded);
+  isExpandedRef.current = isExpanded;
+  const fallbackStartRef = useRef<number>(Date.now());
+  const wasGeneratingRef = useRef<boolean>(false);
+  if (isGenerating && !wasGeneratingRef.current) {
+    fallbackStartRef.current = Date.now();
+  }
+  wasGeneratingRef.current = isGenerating;
   const inputRef = useRef(input);
   useEffect(() => {
     inputRef.current = input;
+    try {
+      if (input) {
+        localStorage.setItem(COMPOSER_DRAFT_KEY, input);
+      } else {
+        localStorage.removeItem(COMPOSER_DRAFT_KEY);
+      }
+    } catch {
+      // ignore
+    }
   }, [input]);
 
   const handleLiveText = useCallback((nextText: string) => {
@@ -145,15 +180,19 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
     onNotify,
   });
 
-  // Auto-resize composer textarea smoothly and expand to full-width stacked layout for multi-line text
+  // Auto-resize composer textarea smoothly and expand to full-width stacked layout for multi-line text.
+  // Only depends on `input` (reads `isExpandedRef`) so layout width changes can never trigger update loops.
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
 
-    // Hysteresis prevents layout flicker around the single-line -> multi-line boundary
     if (!input.trim()) {
-      if (isExpanded) setIsExpanded(false);
       el.style.height = "auto";
+      expandedAtLenRef.current = null;
+      if (isExpandedRef.current) {
+        isExpandedRef.current = false;
+        setIsExpanded(false);
+      }
       return;
     }
 
@@ -161,25 +200,41 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
     const nextH = el.scrollHeight;
     el.style.height = `${Math.min(nextH, 180)}px`;
 
-    if (!isExpanded && (nextH > 40 || input.includes("\n") || input.length > 44)) {
+    if (!isExpandedRef.current && (nextH > 40 || input.includes("\n") || input.length > 44)) {
+      expandedAtLenRef.current = input.length;
+      isExpandedRef.current = true;
       setIsExpanded(true);
-    } else if (isExpanded && input.length < 24 && !input.includes("\n") && nextH <= 36) {
-      setIsExpanded(false);
-    }
-  }, [input, isExpanded]);
-
-  useEffect(() => {
-    if (isGenerating) {
-      setDrawerOpen(false);
-      if (recorder.state === "listening") {
-        recorder.stopListening();
+    } else if (isExpandedRef.current && !input.includes("\n")) {
+      const expandedAt = expandedAtLenRef.current;
+      if (expandedAt !== null && input.length <= Math.min(14, expandedAt - 12)) {
+        expandedAtLenRef.current = null;
+        isExpandedRef.current = false;
+        setIsExpanded(false);
       }
     }
-  }, [isGenerating, recorder]);
+  }, [input]);
+
+  const { state: recorderState, stopListening: stopRecorderListening } = recorder;
+  useEffect(() => {
+    if (isGenerating) {
+      setDrawerOpen((prev) => (prev ? false : prev));
+      if (recorderState !== "idle" && recorderState !== "finalizing") {
+        void stopRecorderListening();
+      }
+    }
+  }, [isGenerating, recorderState, stopRecorderListening]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, isGenerating, progressLabel, guidedSession?.step, guidedSession?.active]);
+  }, [
+    messages.length,
+    isGenerating,
+    progressLabel,
+    chatActivity?.headline,
+    chatActivity?.steps.length,
+    guidedSession?.step,
+    guidedSession?.active,
+  ]);
 
   const handleCopyMessage = async (msg: ChatMessage) => {
     try {
@@ -218,8 +273,9 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
     text.startsWith("Sorry, I couldn't") ||
     text.startsWith("Oops—");
 
-  const handleStopVoiceOnly = () => {
-    recorder.stopListening();
+  const handleStopVoiceOnly = async () => {
+    if (recorder.state === "finalizing") return;
+    await recorder.stopListening();
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) {
@@ -232,12 +288,17 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (isGenerating) return;
+    if (isGenerating || recorder.state === "finalizing") return;
     const rawText =
-      recorder.state === "listening" ? recorder.stopListening() : input;
+      recorder.state !== "idle" ? await recorder.stopListening() : input;
     const trimmed = rawText.trim();
     if (!trimmed) return;
     setInput("");
+    try {
+      localStorage.removeItem(COMPOSER_DRAFT_KEY);
+    } catch {
+      // ignore
+    }
     setIsExpanded(false);
     await onSendMessage(trimmed);
   };
@@ -472,12 +533,31 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
               </div>
             )}
 
-            {/* Live Automatic Generation Progress */}
+            {/* Live Interactive Shimmer Activity Stage */}
             {isGenerating && (
-              <div className="flex items-center gap-2.5 text-sm text-[#CBD5E1] py-1">
-                <Loader2 className="w-4 h-4 text-[#F59E0B] animate-spin shrink-0" />
-                <span>{progressLabel || "Working on your video…"}</span>
-              </div>
+              <WorkflowActivityCard
+                activity={
+                  chatActivity ?? {
+                    id: "act_fallback",
+                    kind: "thinking",
+                    headline: progressLabel || "Working on your video…",
+                    startedAtMs: fallbackStartRef.current,
+                    steps: [
+                      {
+                        id: "work",
+                        label: progressLabel || "Working on your video…",
+                        status: "active",
+                      },
+                    ],
+                  }
+                }
+                project={
+                  chatActivity?.projectId
+                    ? projects.find((p) => p.id === chatActivity.projectId)
+                    : undefined
+                }
+                onStop={onStopGeneration}
+              />
             )}
 
             <div ref={bottomRef} />
@@ -489,11 +569,11 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
           <form onSubmit={handleSubmit} className="max-w-[760px] mx-auto">
             <div
               className={`bg-[#111827] border transition-colors ${
-                recorder.state === "listening"
-                  ? "border-[#475569]"
+                recorder.state !== "idle"
+                  ? "border-[#F59E0B]/45"
                   : "border-[#1F2937] focus-within:border-[#334155]"
               } ${
-                isExpanded
+                isExpanded || recorder.state !== "idle"
                   ? "rounded-3xl px-4 pt-3 pb-2.5 flex flex-col gap-2"
                   : "rounded-full pl-4 pr-1.5 py-1.5 flex items-center gap-2"
               }`}
@@ -510,74 +590,117 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
                 }}
                 onKeyDown={handleKeyDown}
                 rows={1}
-                disabled={isGenerating}
+                disabled={isGenerating || recorder.state === "finalizing"}
                 placeholder={
                   isGenerating
                     ? "Making your video…"
+                    : recorder.state === "finalizing"
+                    ? "Finishing your last words…"
                     : recorder.state === "listening"
                     ? "Listening… speak naturally"
                     : guidedSession?.active
                     ? "Type or speak your answer…"
                     : "Message StoryRig…"
                 }
-                className={`composer-textarea w-full bg-transparent text-[15px] leading-6 text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none focus-visible:outline-none resize-none max-h-[180px] disabled:opacity-50 overflow-y-auto ${
-                  isExpanded ? "py-0.5" : "flex-1 py-1 min-w-0"
+                className={`composer-textarea w-full bg-transparent text-[15px] leading-6 text-[#F8FAFC] placeholder:text-[#64748B] focus:outline-none focus-visible:outline-none resize-none max-h-[180px] disabled:opacity-70 overflow-y-auto ${
+                  isExpanded || recorder.state !== "idle"
+                    ? "py-0.5"
+                    : "flex-1 py-1 min-w-0"
                 }`}
               />
 
               <div
-                className={`flex items-center gap-1.5 shrink-0 ${
-                  isExpanded ? "justify-end w-full pt-0.5" : ""
+                className={`flex items-center gap-2 shrink-0 ${
+                  isExpanded || recorder.state !== "idle"
+                    ? "justify-between w-full pt-0.5"
+                    : ""
                 }`}
               >
-                {recorder.state === "listening" ? (
-                  <button
-                    type="button"
-                    onClick={handleStopVoiceOnly}
-                    title="Stop voice input"
-                    aria-label="Stop voice input without sending"
-                    className="flex items-center justify-center w-8 h-8 rounded-full bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors shrink-0 cursor-pointer"
-                  >
-                    <span className="w-2.5 h-2.5 rounded-[2px] bg-red-400 animate-pulse" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={recorder.startListening}
-                    disabled={isGenerating}
-                    title="Voice typing"
-                    aria-label="Start live voice typing"
-                    className="flex items-center justify-center w-8 h-8 rounded-full text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1F2937] disabled:opacity-35 transition-colors shrink-0 cursor-pointer"
-                  >
-                    <Mic className="w-4 h-4" />
-                  </button>
-                )}
+                {recorder.state !== "idle" ? (
+                  <div className="flex items-center gap-2 min-w-0">
+                    {recorder.state === "finalizing" ? (
+                      <Loader2 className="w-3.5 h-3.5 text-[#F59E0B] animate-spin shrink-0" />
+                    ) : (
+                      <span className="w-2 h-2 rounded-full bg-[#F59E0B] animate-pulse shrink-0" />
+                    )}
+                    <span className="text-xs font-medium text-[#CBD5E1] whitespace-nowrap">
+                      {recorder.state === "finalizing" ? "Finishing…" : "Listening"}
+                    </span>
+                    <span className="font-mono tabular-nums text-[11px] text-[#64748B] shrink-0">
+                      {formatElapsedTime(recorder.elapsedSec)}
+                    </span>
+                  </div>
+                ) : null}
 
-                {isGenerating ? (
-                  <button
-                    type="button"
-                    onClick={onStopGeneration}
-                    title="Stop generation"
-                    aria-label="Stop generation"
-                    className="flex items-center justify-center w-8 h-8 rounded-full bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#0B0F17] transition-colors shrink-0 cursor-pointer"
-                  >
-                    <Square className="w-3 h-3 fill-current" />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={
-                      recorder.state === "listening"
-                        ? !input.trim() && !recorder.getLatestText().trim()
-                        : !input.trim()
-                    }
-                    aria-label={recorder.state === "listening" ? "Send voice message now" : "Send message"}
-                    title={recorder.state === "listening" ? "Send now" : "Send"}
-                    className="flex items-center justify-center w-8 h-8 rounded-full bg-[#F59E0B] hover:bg-[#FBBF24] disabled:bg-[#1F2937] disabled:text-[#64748B] text-[#0B0F17] transition-colors shrink-0 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  {recorder.state !== "idle" ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleStopVoiceOnly()}
+                      disabled={recorder.state === "finalizing"}
+                      title={
+                        recorder.state === "finalizing"
+                          ? "Finishing transcription…"
+                          : "Stop and keep text"
+                      }
+                      aria-label="Stop voice input and keep all words"
+                      className="flex items-center justify-center w-8 h-8 rounded-full bg-[#1F2937] hover:bg-[#334155] disabled:opacity-50 text-[#F8FAFC] transition-colors shrink-0 cursor-pointer"
+                    >
+                      <span className="w-2.5 h-2.5 rounded-[2px] bg-[#F59E0B]" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={recorder.startListening}
+                      disabled={isGenerating}
+                      title="Voice typing"
+                      aria-label="Start live voice typing"
+                      className="flex items-center justify-center w-8 h-8 rounded-full text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1F2937] disabled:opacity-35 transition-colors shrink-0 cursor-pointer"
+                    >
+                      <Mic className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  {isGenerating ? (
+                    <button
+                      type="button"
+                      onClick={onStopGeneration}
+                      title="Stop generation"
+                      aria-label="Stop generation"
+                      className="flex items-center justify-center w-8 h-8 rounded-full bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[#0B0F17] transition-colors shrink-0 cursor-pointer"
+                    >
+                      <Square className="w-3 h-3 fill-current" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={
+                        recorder.state === "finalizing"
+                          ? true
+                          : recorder.state !== "idle"
+                          ? !input.trim() && !recorder.getLatestText().trim()
+                          : !input.trim()
+                      }
+                      aria-label={
+                        recorder.state === "finalizing"
+                          ? "Finishing transcription before sending"
+                          : recorder.state !== "idle"
+                          ? "Finish voice typing and send"
+                          : "Send message"
+                      }
+                      title={
+                        recorder.state !== "idle" ? "Finish & send" : "Send"
+                      }
+                      className="flex items-center justify-center w-8 h-8 rounded-full bg-[#F59E0B] hover:bg-[#FBBF24] disabled:bg-[#1F2937] disabled:text-[#64748B] text-[#0B0F17] transition-colors shrink-0 cursor-pointer"
+                    >
+                      {recorder.state === "finalizing" ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F59E0B]" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -680,6 +803,7 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
               scene={selectedScene}
               onUpdateScene={onUpdateScene}
               onDeleteScene={onDeleteScene}
+              onReuseSceneNext={onReuseSceneNext}
               onRewriteScene={onRewriteScene}
               onGenerateVoice={onGenerateVoice}
               rewritingSceneId={rewritingSceneId}

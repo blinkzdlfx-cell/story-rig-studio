@@ -1,0 +1,1841 @@
+{
+  "id": "proj_midnight_bakery",
+  "title": "The Midnight Bakery",
+  "synopsis": "A cheerful fox baker and her sleepy robot partner race to bake a gravity-defying batch of croissants before sunrise.",
+  "prompt": "A clever fox baker and a sleepy robot compete to invent the fluffiest midnight croissant before sunrise.",
+  "aspectRatio": "16:9",
+  "fps": 24,
+  "stylePreset": "storybook",
+  "targetDurationSec": 30,
+  "ttsEngine": "kokoro",
+  "geminiTtsModel": "gemini-3.8-flash-lite-tts",
+  "scriptApproved": true,
+  "characters": [
+    {
+      "id": "char_pip",
+      "name": "Pip",
+      "role": "Cheerful fox head baker",
+      "personality": "Upbeat, quick-thinking perfectionist",
+      "voiceName": "Puck",
+      "edgeVoiceId": "en-US-AriaNeural",
+      "kokoroVoiceId": "am_adam",
+      "speakingRate": 1.02,
+      "pitchOffset": 4,
+      "rig": {
+        "species": "fox",
+        "bodyShape": "slim",
+        "heightScale": 0.96,
+        "skinColor": "#F97316",
+        "hairStyle": "fox_ears",
+        "hairColor": "#EA580C",
+        "outfitStyle": "apron",
+        "outfitColor": "#1E293B",
+        "accentColor": "#FEF3C7",
+        "eyeStyle": "round",
+        "accessory": "scarf",
+        "defaultView": "three_quarter"
+      }
+    },
+    {
+      "id": "char_volt",
+      "name": "Volt",
+      "role": "Calm sleepy robot barista",
+      "personality": "Deadpan, ultra-precise math nerd",
+      "voiceName": "Charon",
+      "edgeVoiceId": "en-US-GuyNeural",
+      "kokoroVoiceId": "am_michael",
+      "speakingRate": 0.95,
+      "pitchOffset": -6,
+      "rig": {
+        "species": "robot",
+        "bodyShape": "broad",
+        "heightScale": 1.04,
+        "skinColor": "#CBD5E1",
+        "hairStyle": "robot_dome",
+        "hairColor": "#64748B",
+        "outfitStyle": "jumpsuit",
+        "outfitColor": "#334155",
+        "accentColor": "#38BDF8",
+        "eyeStyle": "visor",
+        "accessory": "antenna",
+        "defaultView": "three_quarter"
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene_1",
+      "order": 0,
+      "title": "Midnight Oven Check",
+      "durationSec": 5.8,
+      "narrationText": "Good news, Volt! The midnight dough finally rose twice as tall as last Tuesday.",
+      "speakerCharacterId": "char_pip",
+      "voiceStyle": "Bright, excited storyteller",
+      "activeCharacters": [
+        {
+          "characterId": "char_pip",
+          "slot": "left",
+          "facing": "right",
+          "pose": "excited",
+          "emotion": "happy",
+          "viewAngle": "three_quarter"
+        },
+        {
+          "characterId": "char_volt",
+          "slot": "right",
+          "facing": "left",
+          "pose": "idle",
+          "emotion": "neutral",
+          "viewAngle": "three_quarter"
+        }
+      ],
+      "background": {
+        "preset": "bakery_interior",
+        "timeOfDay": "night",
+        "skyColor": "#3B2F2F",
+        "groundColor": "#4A3728",
+        "props": [
+          "oven",
+          "bread_rack",
+          "hanging_lamps"
+        ]
+      },
+      "camera": {
+        "shotType": "two-shot",
+        "panDirection": "in",
+        "zoomStart": 1,
+        "zoomEnd": 1.06
+      },
+      "audio": {
+        "mimeType": "audio/wav",
+        "durationSec": 5.8,
+        "byteSize": 0,
+        "source": "preview",
+        "visemeTimeline": [
+          {
+            "startSec": 0,
+            "endSec": 0.15,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.15,
+            "endSec": 0.254,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 0.254,
+            "endSec": 0.316,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.316,
+            "endSec": 0.358,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.358,
+            "endSec": 0.42,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.42,
+            "endSec": 0.503,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 0.503,
+            "endSec": 0.587,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 0.587,
+            "endSec": 0.649,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.649,
+            "endSec": 0.843,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.843,
+            "endSec": 0.912,
+            "mouthShape": "G"
+          },
+          {
+            "startSec": 0.912,
+            "endSec": 1.006,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 1.006,
+            "endSec": 1.075,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 1.075,
+            "endSec": 1.137,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.137,
+            "endSec": 1.428,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.428,
+            "endSec": 1.491,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.491,
+            "endSec": 1.574,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 1.574,
+            "endSec": 1.616,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.616,
+            "endSec": 1.685,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 1.685,
+            "endSec": 1.768,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 1.768,
+            "endSec": 1.893,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.893,
+            "endSec": 1.976,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 1.976,
+            "endSec": 2.038,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 2.038,
+            "endSec": 2.08,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 2.08,
+            "endSec": 2.142,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 2.142,
+            "endSec": 2.236,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 2.236,
+            "endSec": 2.319,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 2.319,
+            "endSec": 2.36,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 2.36,
+            "endSec": 2.43,
+            "mouthShape": "G"
+          },
+          {
+            "startSec": 2.43,
+            "endSec": 2.513,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 2.513,
+            "endSec": 2.575,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 2.575,
+            "endSec": 2.672,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 2.672,
+            "endSec": 2.811,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 2.811,
+            "endSec": 2.894,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 2.894,
+            "endSec": 2.936,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 2.936,
+            "endSec": 3.005,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 3.005,
+            "endSec": 3.098,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 3.098,
+            "endSec": 3.161,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.161,
+            "endSec": 3.244,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 3.244,
+            "endSec": 3.286,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.286,
+            "endSec": 3.348,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.348,
+            "endSec": 3.431,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 3.431,
+            "endSec": 3.514,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 3.514,
+            "endSec": 3.577,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.577,
+            "endSec": 3.66,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 3.66,
+            "endSec": 3.701,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.701,
+            "endSec": 3.798,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 3.798,
+            "endSec": 3.861,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.861,
+            "endSec": 3.902,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.902,
+            "endSec": 3.965,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.965,
+            "endSec": 4.062,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 4.062,
+            "endSec": 4.2,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 4.2,
+            "endSec": 4.242,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.242,
+            "endSec": 4.339,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 4.339,
+            "endSec": 4.401,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 4.401,
+            "endSec": 4.443,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.443,
+            "endSec": 4.512,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 4.512,
+            "endSec": 4.609,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 4.609,
+            "endSec": 4.734,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 4.734,
+            "endSec": 4.775,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.775,
+            "endSec": 4.838,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 4.838,
+            "endSec": 4.921,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 4.921,
+            "endSec": 5.004,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 5.004,
+            "endSec": 5.129,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 5.129,
+            "endSec": 5.226,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 5.226,
+            "endSec": 5.309,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 5.309,
+            "endSec": 5.6,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 5.6,
+            "endSec": 5.8,
+            "mouthShape": "X"
+          }
+        ]
+      },
+      "audioHash": "099b48e5",
+      "contentHash": "12b883e8",
+      "renderStatus": "cached"
+    },
+    {
+      "id": "scene_2",
+      "order": 1,
+      "title": "Volt Measures Precisely",
+      "durationSec": 5.4,
+      "narrationText": "My sensors say that croissant has a forty percent chance of floating right off the tray.",
+      "speakerCharacterId": "char_volt",
+      "voiceStyle": "Dry, sleepy, deadpan humor",
+      "activeCharacters": [
+        {
+          "characterId": "char_pip",
+          "slot": "left",
+          "facing": "right",
+          "pose": "thinking",
+          "emotion": "surprised",
+          "viewAngle": "three_quarter"
+        },
+        {
+          "characterId": "char_volt",
+          "slot": "right",
+          "facing": "left",
+          "pose": "point",
+          "emotion": "focused",
+          "viewAngle": "three_quarter"
+        }
+      ],
+      "background": {
+        "preset": "bakery_interior",
+        "timeOfDay": "night",
+        "skyColor": "#3B2F2F",
+        "groundColor": "#4A3728",
+        "props": [
+          "pastry_counter",
+          "timer"
+        ]
+      },
+      "camera": {
+        "shotType": "medium",
+        "panDirection": "right",
+        "zoomStart": 1.02,
+        "zoomEnd": 1.08
+      },
+      "beats": [
+        {
+          "id": "beat_s2_1",
+          "startSec": 0.6,
+          "endSec": 2.8,
+          "actionDescription": "Volt points at the glowing oven timer.",
+          "actorId": "char_volt",
+          "targetPropId": "timer",
+          "action": "point",
+          "emotion": "focused"
+        },
+        {
+          "id": "beat_s2_2",
+          "startSec": 2.8,
+          "endSec": 4.4,
+          "actionDescription": "Pip reacts with surprised amusement.",
+          "actorId": "char_pip",
+          "action": "react",
+          "emotion": "surprised"
+        }
+      ],
+      "explainerVisuals": [
+        {
+          "id": "exp_s2_lift",
+          "type": "large_number",
+          "title": "Float Odds",
+          "valueLabel": "40%",
+          "placement": "top_left",
+          "startSec": 0.8,
+          "endSec": 4.9
+        }
+      ],
+      "audio": {
+        "mimeType": "audio/wav",
+        "durationSec": 5.4,
+        "byteSize": 0,
+        "source": "preview",
+        "visemeTimeline": [
+          {
+            "startSec": 0,
+            "endSec": 0.15,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.15,
+            "endSec": 0.211,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 0.211,
+            "endSec": 0.283,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 0.283,
+            "endSec": 0.32,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.32,
+            "endSec": 0.374,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.374,
+            "endSec": 0.447,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 0.447,
+            "endSec": 0.556,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.556,
+            "endSec": 0.637,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 0.637,
+            "endSec": 0.698,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 0.698,
+            "endSec": 0.752,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.752,
+            "endSec": 0.789,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.789,
+            "endSec": 0.843,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.843,
+            "endSec": 0.928,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 0.928,
+            "endSec": 1.001,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 1.001,
+            "endSec": 1.037,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.037,
+            "endSec": 1.092,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.092,
+            "endSec": 1.176,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 1.176,
+            "endSec": 1.231,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.231,
+            "endSec": 1.267,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.267,
+            "endSec": 1.322,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.322,
+            "endSec": 1.382,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 1.382,
+            "endSec": 1.464,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 1.464,
+            "endSec": 1.537,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 1.537,
+            "endSec": 1.646,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.646,
+            "endSec": 1.73,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 1.73,
+            "endSec": 1.839,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.839,
+            "endSec": 1.876,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.876,
+            "endSec": 1.96,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 1.96,
+            "endSec": 2.015,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 2.015,
+            "endSec": 2.051,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 2.051,
+            "endSec": 2.136,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 2.136,
+            "endSec": 2.172,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 2.172,
+            "endSec": 2.233,
+            "mouthShape": "G"
+          },
+          {
+            "startSec": 2.233,
+            "endSec": 2.315,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 2.315,
+            "endSec": 2.375,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 2.375,
+            "endSec": 2.43,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 2.43,
+            "endSec": 2.502,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 2.502,
+            "endSec": 2.539,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 2.539,
+            "endSec": 2.599,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 2.599,
+            "endSec": 2.672,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 2.672,
+            "endSec": 2.733,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 2.733,
+            "endSec": 2.787,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 2.787,
+            "endSec": 2.86,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 2.86,
+            "endSec": 2.969,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 2.969,
+            "endSec": 3.005,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.005,
+            "endSec": 3.06,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.06,
+            "endSec": 3.144,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 3.144,
+            "endSec": 3.253,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.253,
+            "endSec": 3.326,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 3.326,
+            "endSec": 3.362,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.362,
+            "endSec": 3.444,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 3.444,
+            "endSec": 3.505,
+            "mouthShape": "G"
+          },
+          {
+            "startSec": 3.505,
+            "endSec": 3.541,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.541,
+            "endSec": 3.601,
+            "mouthShape": "G"
+          },
+          {
+            "startSec": 3.601,
+            "endSec": 3.662,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 3.662,
+            "endSec": 3.744,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 3.744,
+            "endSec": 3.829,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 3.829,
+            "endSec": 3.883,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.883,
+            "endSec": 3.956,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 3.956,
+            "endSec": 4.01,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 4.01,
+            "endSec": 4.046,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.046,
+            "endSec": 4.107,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 4.107,
+            "endSec": 4.18,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 4.18,
+            "endSec": 4.234,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 4.234,
+            "endSec": 4.271,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.271,
+            "endSec": 4.352,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 4.352,
+            "endSec": 4.473,
+            "mouthShape": "G"
+          },
+          {
+            "startSec": 4.473,
+            "endSec": 4.51,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.51,
+            "endSec": 4.564,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 4.564,
+            "endSec": 4.637,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 4.637,
+            "endSec": 4.673,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.673,
+            "endSec": 4.728,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 4.728,
+            "endSec": 4.788,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 4.788,
+            "endSec": 4.873,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 4.873,
+            "endSec": 4.946,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 4.946,
+            "endSec": 5.2,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 5.2,
+            "endSec": 5.4,
+            "mouthShape": "X"
+          }
+        ]
+      },
+      "audioHash": "f4aafaff",
+      "contentHash": "b9442d32",
+      "renderStatus": "cached"
+    },
+    {
+      "id": "scene_3",
+      "order": 2,
+      "title": "First Customer Arrives",
+      "durationSec": 5.6,
+      "narrationText": "Wait—someone just knocked at the alley window! Grab the warm cinnamon glaze before they leave.",
+      "speakerCharacterId": "char_pip",
+      "voiceStyle": "Urgent playful whisper",
+      "activeCharacters": [
+        {
+          "characterId": "char_pip",
+          "slot": "center",
+          "facing": "right",
+          "pose": "wave",
+          "emotion": "surprised",
+          "viewAngle": "three_quarter"
+        }
+      ],
+      "background": {
+        "preset": "rainy_alley",
+        "timeOfDay": "night",
+        "skyColor": "#1E293B",
+        "groundColor": "#0F172A",
+        "props": [
+          "streetlamp",
+          "rain_puddles"
+        ]
+      },
+      "camera": {
+        "shotType": "closeup",
+        "panDirection": "left",
+        "zoomStart": 1,
+        "zoomEnd": 1.08
+      },
+      "audio": {
+        "mimeType": "audio/wav",
+        "durationSec": 5.6,
+        "byteSize": 0,
+        "source": "preview",
+        "visemeTimeline": [
+          {
+            "startSec": 0,
+            "endSec": 0.15,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.15,
+            "endSec": 0.217,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 0.217,
+            "endSec": 0.296,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 0.296,
+            "endSec": 0.363,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 0.363,
+            "endSec": 0.414,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.414,
+            "endSec": 0.447,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.447,
+            "endSec": 0.498,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.498,
+            "endSec": 0.573,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 0.573,
+            "endSec": 0.63,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 0.63,
+            "endSec": 0.697,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 0.697,
+            "endSec": 0.773,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 0.773,
+            "endSec": 0.823,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.823,
+            "endSec": 0.89,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 0.89,
+            "endSec": 0.924,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.924,
+            "endSec": 0.991,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 0.991,
+            "endSec": 1.092,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.092,
+            "endSec": 1.126,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.126,
+            "endSec": 1.176,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.176,
+            "endSec": 1.252,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 1.252,
+            "endSec": 1.303,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.303,
+            "endSec": 1.37,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 1.37,
+            "endSec": 1.42,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.42,
+            "endSec": 1.454,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.454,
+            "endSec": 1.533,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 1.533,
+            "endSec": 1.583,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.583,
+            "endSec": 1.617,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.617,
+            "endSec": 1.667,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.667,
+            "endSec": 1.735,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 1.735,
+            "endSec": 1.768,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.768,
+            "endSec": 1.847,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 1.847,
+            "endSec": 1.959,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 1.959,
+            "endSec": 2.094,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 2.094,
+            "endSec": 2.127,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 2.127,
+            "endSec": 2.194,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 2.194,
+            "endSec": 2.262,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 2.262,
+            "endSec": 2.363,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 2.363,
+            "endSec": 2.438,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 2.438,
+            "endSec": 2.506,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 2.506,
+            "endSec": 2.741,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 2.741,
+            "endSec": 2.797,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 2.797,
+            "endSec": 2.876,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 2.876,
+            "endSec": 2.932,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 2.932,
+            "endSec": 2.966,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 2.966,
+            "endSec": 3.016,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.016,
+            "endSec": 3.083,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 3.083,
+            "endSec": 3.117,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.117,
+            "endSec": 3.184,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 3.184,
+            "endSec": 3.263,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 3.263,
+            "endSec": 3.319,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 3.319,
+            "endSec": 3.375,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 3.375,
+            "endSec": 3.409,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.409,
+            "endSec": 3.459,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.459,
+            "endSec": 3.527,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 3.527,
+            "endSec": 3.628,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.628,
+            "endSec": 3.706,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 3.706,
+            "endSec": 3.762,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 3.762,
+            "endSec": 3.838,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 3.838,
+            "endSec": 3.888,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.888,
+            "endSec": 3.922,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.922,
+            "endSec": 3.978,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 3.978,
+            "endSec": 4.057,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 4.057,
+            "endSec": 4.107,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 4.107,
+            "endSec": 4.174,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 4.174,
+            "endSec": 4.208,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.208,
+            "endSec": 4.264,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 4.264,
+            "endSec": 4.331,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 4.331,
+            "endSec": 4.388,
+            "mouthShape": "G"
+          },
+          {
+            "startSec": 4.388,
+            "endSec": 4.463,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 4.463,
+            "endSec": 4.519,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 4.519,
+            "endSec": 4.587,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 4.587,
+            "endSec": 4.62,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.62,
+            "endSec": 4.671,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 4.671,
+            "endSec": 4.805,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 4.805,
+            "endSec": 4.839,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.839,
+            "endSec": 4.895,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 4.895,
+            "endSec": 4.962,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 4.962,
+            "endSec": 5.041,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 5.041,
+            "endSec": 5.097,
+            "mouthShape": "G"
+          },
+          {
+            "startSec": 5.097,
+            "endSec": 5.164,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 5.164,
+            "endSec": 5.4,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 5.4,
+            "endSec": 5.6,
+            "mouthShape": "X"
+          }
+        ]
+      },
+      "audioHash": "8ad81948",
+      "contentHash": "71b8a5c2",
+      "renderStatus": "cached"
+    },
+    {
+      "id": "scene_4",
+      "order": 3,
+      "title": "Sunrise Over The Block",
+      "durationSec": 5.2,
+      "narrationText": "Sold out before dawn. Same time tomorrow, partner—and this time we make a double batch.",
+      "speakerCharacterId": "char_volt",
+      "voiceStyle": "Warm, proud, relaxed closing",
+      "activeCharacters": [
+        {
+          "characterId": "char_pip",
+          "slot": "left",
+          "facing": "right",
+          "pose": "excited",
+          "emotion": "happy",
+          "viewAngle": "three_quarter"
+        },
+        {
+          "characterId": "char_volt",
+          "slot": "right",
+          "facing": "left",
+          "pose": "wave",
+          "emotion": "happy",
+          "viewAngle": "three_quarter"
+        }
+      ],
+      "background": {
+        "preset": "rooftop_skyline",
+        "timeOfDay": "sunset",
+        "skyColor": "#334155",
+        "groundColor": "#1F2937",
+        "props": [
+          "skyline",
+          "warm_glow"
+        ]
+      },
+      "camera": {
+        "shotType": "wide",
+        "panDirection": "out",
+        "zoomStart": 1.1,
+        "zoomEnd": 1
+      },
+      "audio": {
+        "mimeType": "audio/wav",
+        "durationSec": 5.2,
+        "byteSize": 0,
+        "source": "preview",
+        "visemeTimeline": [
+          {
+            "startSec": 0,
+            "endSec": 0.15,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.15,
+            "endSec": 0.198,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.198,
+            "endSec": 0.269,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 0.269,
+            "endSec": 0.322,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 0.322,
+            "endSec": 0.369,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.369,
+            "endSec": 0.401,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.401,
+            "endSec": 0.472,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 0.472,
+            "endSec": 0.535,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 0.535,
+            "endSec": 0.583,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 0.583,
+            "endSec": 0.615,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 0.615,
+            "endSec": 0.667,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 0.667,
+            "endSec": 0.731,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 0.731,
+            "endSec": 0.784,
+            "mouthShape": "G"
+          },
+          {
+            "startSec": 0.784,
+            "endSec": 0.855,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 0.855,
+            "endSec": 0.908,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 0.908,
+            "endSec": 0.971,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 0.971,
+            "endSec": 1.003,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.003,
+            "endSec": 1.05,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.05,
+            "endSec": 1.124,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 1.124,
+            "endSec": 1.188,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 1.188,
+            "endSec": 1.235,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.235,
+            "endSec": 1.457,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.457,
+            "endSec": 1.504,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.504,
+            "endSec": 1.578,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 1.578,
+            "endSec": 1.631,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 1.631,
+            "endSec": 1.695,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 1.695,
+            "endSec": 1.726,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.726,
+            "endSec": 1.774,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 1.774,
+            "endSec": 1.837,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 1.837,
+            "endSec": 1.89,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 1.89,
+            "endSec": 1.953,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 1.953,
+            "endSec": 1.985,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 1.985,
+            "endSec": 2.032,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 2.032,
+            "endSec": 2.104,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 2.104,
+            "endSec": 2.157,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 2.157,
+            "endSec": 2.228,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 2.228,
+            "endSec": 2.333,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 2.333,
+            "endSec": 2.405,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 2.405,
+            "endSec": 2.468,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 2.468,
+            "endSec": 2.616,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 2.616,
+            "endSec": 2.669,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 2.669,
+            "endSec": 2.743,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 2.743,
+            "endSec": 2.795,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 2.795,
+            "endSec": 2.891,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 2.891,
+            "endSec": 2.954,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 2.954,
+            "endSec": 3.007,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 3.007,
+            "endSec": 3.038,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.038,
+            "endSec": 3.112,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 3.112,
+            "endSec": 3.207,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.207,
+            "endSec": 3.239,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.239,
+            "endSec": 3.287,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.287,
+            "endSec": 3.35,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 3.35,
+            "endSec": 3.397,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.397,
+            "endSec": 3.429,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.429,
+            "endSec": 3.477,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 3.477,
+            "endSec": 3.54,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 3.54,
+            "endSec": 3.593,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 3.593,
+            "endSec": 3.656,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 3.656,
+            "endSec": 3.688,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.688,
+            "endSec": 3.751,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 3.751,
+            "endSec": 3.815,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 3.815,
+            "endSec": 3.846,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 3.846,
+            "endSec": 3.899,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 3.899,
+            "endSec": 3.973,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 3.973,
+            "endSec": 4.036,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 4.036,
+            "endSec": 4.068,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.068,
+            "endSec": 4.142,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 4.142,
+            "endSec": 4.174,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.174,
+            "endSec": 4.221,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 4.221,
+            "endSec": 4.292,
+            "mouthShape": "E"
+          },
+          {
+            "startSec": 4.292,
+            "endSec": 4.356,
+            "mouthShape": "F"
+          },
+          {
+            "startSec": 4.356,
+            "endSec": 4.409,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 4.409,
+            "endSec": 4.461,
+            "mouthShape": "H"
+          },
+          {
+            "startSec": 4.461,
+            "endSec": 4.525,
+            "mouthShape": "C"
+          },
+          {
+            "startSec": 4.525,
+            "endSec": 4.556,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 4.556,
+            "endSec": 4.609,
+            "mouthShape": "A"
+          },
+          {
+            "startSec": 4.609,
+            "endSec": 4.683,
+            "mouthShape": "D"
+          },
+          {
+            "startSec": 4.683,
+            "endSec": 4.778,
+            "mouthShape": "B"
+          },
+          {
+            "startSec": 4.778,
+            "endSec": 5,
+            "mouthShape": "X"
+          },
+          {
+            "startSec": 5,
+            "endSec": 5.2,
+            "mouthShape": "X"
+          }
+        ]
+      },
+      "audioHash": "bb8abe38",
+      "contentHash": "18a1e45c",
+      "renderStatus": "cached"
+    }
+  ],
+  "storage": {
+    "exported": false,
+    "estimatedMp4Bytes": 4242760,
+    "retentionDays": 3,
+    "publishRelease": false
+  },
+  "createdAt": "2026-12-25T10:20:34.175Z",
+  "updatedAt": "2026-12-25T10:20:34.175Z"
+}

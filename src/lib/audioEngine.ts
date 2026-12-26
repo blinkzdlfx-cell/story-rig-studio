@@ -1,6 +1,9 @@
 import type { AudioMixSettings, MusicMood, Project, Scene, SfxCue } from "../types";
-import { inferCharacterSpecies } from "./animalRigs";
-import { hasCageProp } from "./propRenderer";
+import {
+  resolveTimelineAudioMix,
+  resolveTimelineMusicMood,
+  resolveTimelineSfx,
+} from "./timeline";
 
 export const MUSIC_MOOD_OPTIONS: { id: MusicMood; label: string; desc: string }[] = [
   { id: "warm", label: "Warm story", desc: "Gentle acoustic chords" },
@@ -13,73 +16,12 @@ export const MUSIC_MOOD_OPTIONS: { id: MusicMood; label: string; desc: string }[
 
 /** Infers an appropriate background music mood from a project's title, synopsis, and tone. */
 export function inferMusicMood(project: Pick<Project, "title" | "synopsis" | "prompt" | "audioMix">): MusicMood {
-  if (project.audioMix?.musicMood) return project.audioMix.musicMood;
-  const text = `${project.title} ${project.synopsis} ${project.prompt}`.toLowerCase();
-  if (/\b(mystery|secret|dark|scary|danger|trap|prison|cage|escape|chase|storm|night)\b/.test(text)) {
-    return "suspense";
-  }
-  if (/\b(funny|silly|laugh|joke|prank|goofy|comedy|cheese|clumsy|oops)\b/.test(text)) {
-    return "comedy";
-  }
-  if (/\b(happy|adventure|play|fun|party|dance|friend|cartoon|magic|puppy|kitten)\b/.test(text)) {
-    return "playful";
-  }
-  if (/\b(calm|peace|sleep|nature|documentary|history|learn|science|gentle)\b/.test(text)) {
-    return "calm";
-  }
-  return "warm";
+  return resolveTimelineMusicMood(project);
 }
 
 /** Picks a crisp cartoon SFX cue for a scene based on explicit cue, poses, emotions, and props. */
 export function inferSceneSfx(scene: Scene, project?: Project, sceneIndex = 0): SfxCue {
-  if (scene.sfxCue) return scene.sfxCue;
-
-  const ctxText = `${scene.title} ${scene.narrationText} ${scene.background.props.join(" ")}`.toLowerCase();
-  if (scene.background.preset === "rainy_alley" || /\b(rain|storm|drizzle)\b/.test(ctxText)) {
-    return "rain";
-  }
-  if (
-    hasCageProp(scene.background.props) ||
-    /\b(cage|lock|latch|bars|door shut|trapped)\b/.test(ctxText)
-  ) {
-    return "latch";
-  }
-  if (
-    scene.activeCharacters.some((c) => c.pose === "excited") ||
-    /\b(jump|hop|bounce|boing|leap)\b/.test(ctxText)
-  ) {
-    return "boing";
-  }
-  if (
-    scene.activeCharacters.some((c) => c.emotion === "surprised") ||
-    /\b(magic|sparkle|shine|wow|discover|gold|treasure)\b/.test(ctxText)
-  ) {
-    return "sparkle";
-  }
-  if (scene.activeCharacters.some((c) => c.pose === "walk")) {
-    return "footstep";
-  }
-  if (/\b(fall|crash|bang|boom|drop|slam|thud)\b/.test(ctxText)) {
-    return "thud";
-  }
-  if (
-    (scene.background.preset === "forest_clearing" || scene.background.preset === "meadow_hills") &&
-    scene.background.timeOfDay !== "night"
-  ) {
-    return "birds";
-  }
-  if (
-    project?.characters.some((c) => inferCharacterSpecies(c) === "bird") &&
-    scene.activeCharacters.some((a) => {
-      const ch = project.characters.find((c) => c.id === a.characterId);
-      return ch && inferCharacterSpecies(ch) === "bird";
-    })
-  ) {
-    return "birds";
-  }
-  if (sceneIndex === 0) return "ding";
-  if (scene.activeCharacters.some((c) => c.emotion === "happy")) return "pop";
-  return "whoosh";
+  return resolveTimelineSfx(scene, project, sceneIndex);
 }
 
 function midiToHz(midi: number): number {
@@ -454,11 +396,5 @@ export function applyVoiceDuckingEnvelope(
 
 /** Helper to read safe audio mix settings for any project (legacy-safe defaults). */
 export function resolveAudioMix(project: Project): AudioMixSettings {
-  return {
-    musicMood: inferMusicMood(project),
-    voiceVolume: project.audioMix?.voiceVolume ?? 1,
-    musicVolume: project.audioMix?.musicVolume ?? 0.28,
-    sfxVolume: project.audioMix?.sfxVolume ?? 0.48,
-    duckingEnabled: project.audioMix?.duckingEnabled ?? true,
-  };
+  return resolveTimelineAudioMix(project);
 }

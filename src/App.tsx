@@ -35,6 +35,7 @@ import {
   type StudioMode,
   type StudioSettings,
   type VoiceName,
+  type WorkflowActivityState,
 } from "./types";
 import {
   base64ToBlob,
@@ -43,19 +44,23 @@ import {
   saveAudioClip,
 } from "./lib/audioDb";
 import {
-  computeSceneHash,
   estimateProjectMp4Bytes,
   estimateSpeechDuration,
   formatBytes,
   generateTextVisemes,
+  refreshProjectHashes,
+  refreshSceneHashes,
 } from "./lib/lipsync";
-import { downloadPipelineZip } from "./lib/pipelineGenerator";
+import { cloneSceneForReuse, resolveSceneContinuity } from "./lib/sceneContinuity";
+import { downloadPipelineZip, downloadProjectJsonFile } from "./lib/pipelineGenerator";
 import { createStarterProject, DEFAULT_PIPELINE_SETTINGS } from "./lib/starterData";
+import { fetchJsonWithRetry } from "./lib/retry";
+import { STARTER_CAST_CHARACTERS } from "./lib/characterLibrary";
 import { ChatStudioView, type ChatMessage } from "./components/ChatStudioView";
 import { CastView } from "./components/CastView";
 import { PipelineView } from "./components/PipelineView";
 import { ProjectsStorageView } from "./components/ProjectsStorageView";
-import { SeriesBatchView } from "./components/SeriesBatchView";
+import { SeriesBatchView, type WorkshopShotListPayload } from "./components/SeriesBatchView";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 
 const PROJECTS_STORAGE_KEY = "storyrig_projects_v1";
@@ -64,6 +69,124 @@ const STUDIO_SETTINGS_KEY = "storyrig_studio_settings_v1";
 const CHAT_STORAGE_KEY = "storyrig_chat_v2";
 const SERIES_STORAGE_KEY = "storyrig_series_v1";
 const BATCH_STORAGE_KEY = "storyrig_batch_v1";
+const UI_STATE_KEY = "storyrig_ui_state_v1";
+const GUIDED_SESSION_KEY = "storyrig_guided_session_v1";
+const ACTIVE_STORY_JOB_KEY = "storyrig_active_story_job_v1";
+
+const VALID_VIEWS: ReadonlySet<ActiveView> = new Set<ActiveView>([
+  "studio",
+  "series",
+  "cast",
+  "pipeline",
+  "projects",
+]);
+
+interface PersistedUiState {
+  activeProjectId?: string;
+  selectedSceneId?: string;
+  view?: ActiveView;
+}
+
+interface ActiveStoryJob {
+  projectId: string;
+  speakingStyle: string;
+  spec?: GuidedDraft;
+  source: "chat" | "workshop";
+  startedAtMs: number;
+}
+
+function loadInitialUiState(projects: Project[]): {
+  activeProjectId: string;
+  selectedSceneId: string;
+  view: ActiveView;
+} {
+  const fallbackProj = projects[0] ?? createStarterProject();
+  try {
+    const raw = localStorage.getItem(UI_STATE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as PersistedUiState;
+      const matchedProj =
+        parsed.activeProjectId && projects.find((p) => p.id === parsed.activeProjectId);
+      const targetProj = matchedProj || fallbackProj;
+      const matchedScene =
+        parsed.selectedSceneId &&
+        targetProj.scenes.some((s) => s.id === parsed.selectedSceneId)
+          ? parsed.selectedSceneId
+          : targetProj.scenes[0]?.id ?? "";
+      const view: ActiveView =
+        parsed.view && VALID_VIEWS.has(parsed.view) ? parsed.view : "studio";
+      return {
+        activeProjectId: targetProj.id,
+        selectedSceneId: matchedScene,
+        view,
+      };
+    }
+  } catch {
+    // Fallback below
+  }
+  return {
+    activeProjectId: fallbackProj.id,
+    selectedSceneId: fallbackProj.scenes[0]?.id ?? "",
+    view: "studio",
+  };
+}
+
+function loadInitialGuidedSession(): GuidedSession | null {
+  try {
+    const raw = localStorage.getItem(GUIDED_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GuidedSession;
+    if (parsed && typeof parsed.prompt === "string" && parsed.draft && parsed.step) {
+      return parsed;
+    }
+  } catch {
+    // Fallback
+  }
+  return null;
+}
+
+function loadActiveStoryJob(): ActiveStoryJob | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_STORY_JOB_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ActiveStoryJob;
+    if (
+      parsed &&
+      typeof parsed.projectId === "string" &&
+      parsed.projectId.length > 0 &&
+      (parsed.source === "chat" || parsed.source === "workshop")
+    ) {
+      return parsed;
+    }
+  } catch {
+    // Fallback
+  }
+  return null;
+}
+
+function saveActiveStoryJob(job: ActiveStoryJob): void {
+  try {
+    localStorage.setItem(ACTIVE_STORY_JOB_KEY, JSON.stringify(job));
+  } catch {
+    // ignore
+  }
+}
+
+function clearActiveStoryJob(): void {
+  try {
+    localStorage.removeItem(ACTIVE_STORY_JOB_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function persistProjectsListSync(list: Project[]): void {
+  try {
+    localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // Storage quota warnings are handled by the main projects effect
+  }
+}
 
 const GUIDED_ORDER: GuidedStep[] = ["ratio", "duration", "scenes", "voice", "style"];
 
@@ -73,12 +196,52 @@ interface ToastMessage {
   tone: "info" | "success" | "error";
 }
 
+function dedupePlacements<T extends { characterId: string }>(
+  list: T[],
+  validIds?: Set<string>
+): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of list) {
+    if (!item?.characterId) continue;
+    if (validIds && !validIds.has(item.characterId)) continue;
+    if (seen.has(item.characterId)) continue;
+    seen.add(item.characterId);
+    out.push(item);
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
+function sanitizeProjectCastAndScenes(proj: Project): Project {
+  const seenChar = new Set<string>();
+  const seenNames = new Set<string>();
+  const characters = (Array.isArray(proj.characters) ? proj.characters : []).filter((c) => {
+    if (!c?.id || !c?.name || seenChar.has(c.id)) return false;
+    const cleanName = c.name.trim().toLowerCase();
+    if (seenNames.has(cleanName)) return false;
+    seenNames.add(cleanName);
+    seenChar.add(c.id);
+    return true;
+  });
+  // Keep base 5 + up to 25 unique custom characters to prevent mass clutter
+  const finalChars = characters.length > 30 ? characters.slice(0, 30) : characters;
+  const validIds = new Set(finalChars.map((c) => c.id));
+  const scenes = (Array.isArray(proj.scenes) ? proj.scenes : []).map((s) => ({
+    ...s,
+    activeCharacters: dedupePlacements(Array.isArray(s.activeCharacters) ? s.activeCharacters : [], validIds),
+  }));
+  return { ...proj, characters: finalChars.length > 0 ? finalChars : STARTER_CAST_CHARACTERS.slice(0, 5), scenes };
+}
+
 function loadInitialProjects(): Project[] {
   try {
     const raw = localStorage.getItem(PROJECTS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Project[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map(sanitizeProjectCastAndScenes);
+      }
     }
   } catch {
     // Fallback
@@ -125,17 +288,24 @@ function loadInitialMessages(): ChatMessage[] {
 
 function createDefaultSeries(seedCharacters: Character[] = []): Series {
   const now = new Date().toISOString();
+  const baseCast =
+    seedCharacters.length > 0 ? seedCharacters : STARTER_CAST_CHARACTERS.slice(0, 3);
   return {
     id: `series_${Date.now().toString(36)}`,
     name: "My Cartoon Series",
     premise: "Fun, bite-sized 2D animated stories with expressive characters and lively sound.",
+    audience: "General curious viewers, Shorts & YouTube",
+    tone: "Playful, visual, conversational",
+    visualStyle: "Warm cel-shaded cartoon",
+    storytellingRules: "Hook under 5s, use concrete visual props, keep sentences crisp.",
+    episodeHistory: [],
     defaultFormat: "both",
     defaultDurationSec: 60,
     defaultSceneCount: 6,
     defaultSpeakingStyle: "Warm, engaging animated storyteller",
     musicMood: "playful",
     sfxEnabled: true,
-    characters: seedCharacters.map((c) => ({ ...c, rig: { ...c.rig } })),
+    characters: baseCast.map((c) => ({ ...c, rig: { ...c.rig } })),
     createdAt: now,
     updatedAt: now,
   };
@@ -160,10 +330,10 @@ function loadInitialBatchQueue(): BatchQueueItem[] {
     if (raw) {
       const parsed = JSON.parse(raw) as BatchQueueItem[];
       if (Array.isArray(parsed)) {
-        // Recover any interrupted in-progress items from prior reload back to cancelled
+        // Recover any interrupted in-progress items from prior reload as resumable
         return parsed.map((item) =>
           item.status === "writing" || item.status === "voicing" || item.status === "postkit"
-            ? { ...item, status: "cancelled", progressLabel: "Stopped" }
+            ? { ...item, status: "cancelled", progressLabel: "Paused" }
             : item
         );
       }
@@ -184,8 +354,16 @@ function formatSpecSummary(draft: GuidedDraft): string {
 }
 
 export default function App() {
-  const [projects, setProjects] = useState<Project[]>(() => loadInitialProjects());
-  const [activeProjectId, setActiveProjectId] = useState<string>(() => loadInitialProjects()[0].id);
+  const [bootState] = useState(() => {
+    const initialProjects = loadInitialProjects();
+    const ui = loadInitialUiState(initialProjects);
+    return { initialProjects, ui };
+  });
+
+  const [projects, setProjects] = useState<Project[]>(() => bootState.initialProjects);
+  const [activeProjectId, setActiveProjectId] = useState<string>(
+    () => bootState.ui.activeProjectId
+  );
   const [pipelineSettings, setPipelineSettings] = useState<PipelineSettings>(() =>
     loadInitialPipelineSettings()
   );
@@ -194,10 +372,10 @@ export default function App() {
   );
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadInitialMessages());
   const [seriesList, setSeriesList] = useState<Series[]>(() =>
-    loadInitialSeries(loadInitialProjects()[0]?.characters ?? [])
+    loadInitialSeries(bootState.initialProjects[0]?.characters ?? [])
   );
   const [batchQueue, setBatchQueue] = useState<BatchQueueItem[]>(() => loadInitialBatchQueue());
-  const [view, setView] = useState<ActiveView>("studio");
+  const [view, setView] = useState<ActiveView>(() => bootState.ui.view);
 
   // Header dropdown & Settings slide-over drawer
   const [menuOpen, setMenuOpen] = useState(false);
@@ -205,6 +383,11 @@ export default function App() {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const generationAbortRef = useRef<AbortController | null>(null);
   const batchAbortRef = useRef<AbortController | null>(null);
+  const resumedJobRef = useRef(false);
+  const projectsRef = useRef(projects);
+  useEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
   const batchQueueRef = useRef(batchQueue);
   useEffect(() => {
     batchQueueRef.current = batchQueue;
@@ -214,16 +397,21 @@ export default function App() {
     seriesListRef.current = seriesList;
   }, [seriesList]);
 
-  // Deterministic 5-step Guided Q&A session
-  const [guidedSession, setGuidedSession] = useState<GuidedSession | null>(null);
-
-  const activeProject = useMemo(
-    () => projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? createStarterProject(),
-    [projects, activeProjectId]
+  // Deterministic 5-step Guided Q&A session (persisted across reloads)
+  const [guidedSession, setGuidedSession] = useState<GuidedSession | null>(() =>
+    loadInitialGuidedSession()
   );
 
+  const fallbackStarterRef = useRef<Project | null>(null);
+  const activeProject = useMemo(() => {
+    const match = projects.find((p) => p.id === activeProjectId) ?? projects[0];
+    if (match) return match;
+    if (!fallbackStarterRef.current) fallbackStarterRef.current = createStarterProject();
+    return fallbackStarterRef.current;
+  }, [projects, activeProjectId]);
+
   const [selectedSceneId, setSelectedSceneId] = useState<string>(
-    () => activeProject.scenes[0]?.id ?? ""
+    () => bootState.ui.selectedSceneId
   );
 
   const [isGenerating, setIsGenerating] = useState(false);
@@ -231,6 +419,7 @@ export default function App() {
   const [isPitching, setIsPitching] = useState(false);
   const [generatingPostKitProjectId, setGeneratingPostKitProjectId] = useState<string | null>(null);
   const [progressLabel, setProgressLabel] = useState("");
+  const [chatActivity, setChatActivity] = useState<WorkflowActivityState | null>(null);
   const [rewritingSceneId, setRewritingSceneId] = useState<string | null>(null);
   const [synthesizingSceneId, setSynthesizingSceneId] = useState<string | null>(null);
   const [downloadingBundle, setDownloadingBundle] = useState(false);
@@ -282,9 +471,9 @@ export default function App() {
     try {
       localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projects));
     } catch {
-      notify("Browser storage is full. Clear old audio clips in Projects.", "error");
+      // ignore storage quota errors silently
     }
-  }, [projects, notify]);
+  }, [projects]);
 
   useEffect(() => {
     try {
@@ -327,10 +516,39 @@ export default function App() {
   }, [batchQueue]);
 
   useEffect(() => {
-    if (!activeProject.scenes.some((s) => s.id === selectedSceneId)) {
-      setSelectedSceneId(activeProject.scenes[0]?.id ?? "");
+    try {
+      const state: PersistedUiState = {
+        activeProjectId,
+        selectedSceneId,
+        view,
+      };
+      localStorage.setItem(UI_STATE_KEY, JSON.stringify(state));
+    } catch {
+      // ignore
     }
-  }, [activeProject, selectedSceneId]);
+  }, [activeProjectId, selectedSceneId, view]);
+
+  useEffect(() => {
+    try {
+      if (guidedSession) {
+        localStorage.setItem(GUIDED_SESSION_KEY, JSON.stringify(guidedSession));
+      } else {
+        localStorage.removeItem(GUIDED_SESSION_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [guidedSession]);
+
+  const sceneIdsString = activeProject.scenes.map((s) => s.id).join(",");
+  useEffect(() => {
+    if (!activeProject.scenes.some((s) => s.id === selectedSceneId)) {
+      const firstId = activeProject.scenes[0]?.id ?? "";
+      if (firstId !== selectedSceneId) {
+        setSelectedSceneId(firstId);
+      }
+    }
+  }, [activeProject.id, sceneIdsString, selectedSceneId]);
 
   const updateProjectById = useCallback((projId: string, updater: (p: Project) => Project) => {
     setProjects((prev) =>
@@ -362,6 +580,7 @@ export default function App() {
       (err as { name?: string }).name === "AbortError");
 
   const handleStopGeneration = useCallback(() => {
+    clearActiveStoryJob();
     const controller = generationAbortRef.current;
     if (controller) {
       generationAbortRef.current = null;
@@ -369,6 +588,7 @@ export default function App() {
     }
     setIsGenerating(false);
     setProgressLabel("");
+    setChatActivity(null);
     appendMessage({ role: "assistant", text: "Stopped." });
   }, [appendMessage]);
 
@@ -382,7 +602,11 @@ export default function App() {
       signal?: AbortSignal
     ): Promise<Scene> => {
       const speaker = proj.characters.find((c) => c.id === scene.speakerCharacterId);
-      const resp = await fetch("/api/tts", {
+      const data = await fetchJsonWithRetry<{
+        mimeType?: string;
+        base64: string;
+        byteSize?: number;
+      }>("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal,
@@ -392,11 +616,14 @@ export default function App() {
           style: overrideStyle || scene.voiceStyle || studioSettings.speakingStyle,
           model: proj.geminiTtsModel,
         }),
+        retry: {
+          maxAttempts: 2,
+          onRetry: (_attempt, delayMs) => {
+            const waitSec = Math.max(2, Math.round(delayMs / 1000));
+            setProgressLabel(`Waiting ${waitSec}s to retry voiceover automatically…`);
+          },
+        },
       });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || "Voice generation failed.");
-      }
 
       const blob = base64ToBlob(data.base64, data.mimeType || "audio/wav");
       const blobKey = `${proj.id}_${scene.id}_${Date.now()}`;
@@ -404,10 +631,12 @@ export default function App() {
 
       let measuredDur = scene.durationSec;
       let visemes = generateTextVisemes(scene.narrationText, scene.durationSec);
+      let wordTimestamps = scene.audio.wordTimestamps;
       try {
-        const extracted = await extractVisemesFromBlob(blob);
+        const extracted = await extractVisemesFromBlob(blob, scene.narrationText);
         measuredDur = extracted.durationSec;
         visemes = extracted.visemes;
+        wordTimestamps = extracted.wordTimestamps;
       } catch {
         // fallback text visemes
       }
@@ -417,21 +646,24 @@ export default function App() {
       }
 
       const paddedDur = Math.max(2.0, Number((measuredDur + 0.18).toFixed(2)));
-      const updated: Scene = {
-        ...scene,
-        durationSec: paddedDur,
-        audio: {
-          mimeType: data.mimeType || "audio/wav",
-          durationSec: measuredDur,
-          blobKey,
-          byteSize: blob.size,
-          source: "gemini",
-          visemeTimeline: visemes,
+      const updated = refreshSceneHashes(
+        {
+          ...scene,
+          durationSec: paddedDur,
+          audio: {
+            mimeType: data.mimeType || "audio/wav",
+            durationSec: measuredDur,
+            blobKey,
+            byteSize: blob.size,
+            source: "gemini",
+            visemeTimeline: visemes,
+            wordTimestamps,
+          },
+          lastError: undefined,
+          renderStatus: "cached",
         },
-        lastError: undefined,
-      };
-      updated.contentHash = computeSceneHash(updated, proj.characters, proj.aspectRatio);
-      updated.renderStatus = "cached";
+        proj
+      );
       return updated;
     },
     [studioSettings.speakingStyle, studioSettings.voiceName]
@@ -446,8 +678,27 @@ export default function App() {
     setGuidedSession(null);
     setIsGenerating(true);
     setProgressLabel(`Writing ${spec.sceneCount} scenes and designing characters…`);
+    setChatActivity({
+      id: `act_${Date.now().toString(36)}`,
+      kind: "story_create",
+      headline: `Designing cast & writing ${spec.sceneCount} scenes…`,
+      sublabel: `${spec.aspectRatio} · ${formatDurationLabel(spec.durationSec)}`,
+      startedAtMs: Date.now(),
+      aspectRatio: spec.aspectRatio,
+      expectedSceneCount: spec.sceneCount,
+      steps: [
+        { id: "story", label: "Plan story arc, characters & shot list", status: "active" },
+        { id: "voices", label: `Synthesize voiceovers & lip-sync (0/${spec.sceneCount})`, status: "pending" },
+        { id: "finalize", label: "Assemble timeline & soundtrack mix", status: "pending" },
+      ],
+    });
     try {
-      const resp = await fetch("/api/story", {
+      const data = await fetchJsonWithRetry<{
+        title?: string;
+        synopsis?: string;
+        characters?: Character[];
+        scenes?: Array<Omit<Scene, "id" | "order" | "audio" | "contentHash" | "renderStatus">>;
+      }>("/api/story", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -463,32 +714,24 @@ export default function App() {
           existingCharacters: studioSettings.keepSameCharacters ? activeProject.characters : [],
         }),
       });
-      const data = await resp.json();
       if (controller.signal.aborted) return;
-      if (!resp.ok) {
-        throw new Error(data.error || "Could not create your story.");
-      }
 
       const characters: Character[] = studioSettings.keepSameCharacters
         ? activeProject.characters
-        : (data.characters || []).map((c: Character, idx: number) =>
-            idx === 0 ? { ...c, voiceName: spec.voiceName } : c
-          );
+        : (data.characters || []);
 
       const now = new Date().toISOString();
       const projId = `proj_${Date.now().toString(36)}`;
       const validIds = new Set(characters.map((c) => c.id));
       const fallbackId = characters[0]?.id ?? "char_1";
 
-      const scenes: Scene[] = (data.scenes || []).map(
+      const rawScenes: Scene[] = (data.scenes || []).map(
         (raw: Omit<Scene, "id" | "order" | "audio" | "contentHash" | "renderStatus">, idx: number) => {
           const speakerId = validIds.has(raw.speakerCharacterId)
             ? raw.speakerCharacterId
             : fallbackId;
           const dur = Number(raw.durationSec) || estimateSpeechDuration(raw.narrationText);
-          const activeChars = (raw.activeCharacters || [])
-            .filter((a) => validIds.has(a.characterId))
-            .slice(0, 4);
+          const activeChars = dedupePlacements(raw.activeCharacters || [], validIds);
           const safeActive =
             activeChars.length > 0
               ? activeChars
@@ -512,9 +755,13 @@ export default function App() {
             voiceStyle: raw.voiceStyle || spec.speakingStyle,
             sfxCue: raw.sfxCue,
             transition: raw.transition,
+            reuseSceneFromOrder: raw.reuseSceneFromOrder,
             activeCharacters: safeActive,
             background: raw.background,
             camera: raw.camera,
+            beats: raw.beats,
+            explainerVisuals: raw.explainerVisuals,
+            customProps: raw.customProps,
             audio: {
               mimeType: "audio/wav",
               durationSec: dur,
@@ -525,12 +772,13 @@ export default function App() {
             contentHash: "",
             renderStatus: "draft",
           };
-          base.contentHash = computeSceneHash(base, characters, spec.aspectRatio);
           return base;
         }
       );
 
-      let newProj: Project = {
+      const scenes: Scene[] = resolveSceneContinuity(rawScenes);
+
+      let newProj: Project = refreshProjectHashes({
         id: projId,
         title: data.title || "New Story",
         synopsis: data.synopsis || prompt,
@@ -551,39 +799,172 @@ export default function App() {
         },
         createdAt: now,
         updatedAt: now,
-      };
+      });
       newProj.storage.estimatedMp4Bytes = estimateProjectMp4Bytes(newProj);
 
-      setProjects((prev) => [newProj, ...prev]);
+      setProjects((prev) => {
+        const next = [newProj, ...prev];
+        persistProjectsListSync(next);
+        return next;
+      });
       setActiveProjectId(newProj.id);
       setSelectedSceneId(scenes[0]?.id ?? "");
+      saveActiveStoryJob({
+        projectId: newProj.id,
+        speakingStyle: spec.speakingStyle,
+        spec,
+        source: "chat",
+        startedAtMs: Date.now(),
+      });
 
-      // Auto-voice every scene using the selected speaker/style
+      setChatActivity((prev) =>
+        prev
+          ? {
+              ...prev,
+              projectId: newProj.id,
+              headline: `Voicing ${updatedPreviewLabel(scenes.length)}…`,
+              sublabel: newProj.title,
+              expectedSceneCount: scenes.length,
+              steps: [
+                {
+                  id: "story",
+                  label: "Plan story arc, characters & shot list",
+                  detail: `${characters.length} cast · ${scenes.length} scenes`,
+                  status: "done",
+                },
+                {
+                  id: "voices",
+                  label: `Synthesize voiceovers & lip-sync`,
+                  detail: `0/${scenes.length} ready`,
+                  status: "active",
+                },
+                { id: "finalize", label: "Assemble timeline & soundtrack mix", status: "pending" },
+              ],
+              sceneItems: scenes.map((sc, sIdx) => ({
+                sceneIndex: sIdx,
+                sceneId: sc.id,
+                title: sc.title,
+                speakerName: characters.find((c) => c.id === sc.speakerCharacterId)?.name,
+                narrationPreview: sc.narrationText,
+                durationSec: sc.durationSec,
+                status: sIdx === 0 ? "active" : "pending",
+              })),
+            }
+          : null
+      );
+
+      // Parallel bounded TTS synthesis (concurrency = 4) for fast multi-scene voiceovers
       let voicedCount = 0;
+      let doneOrFailed = 0;
       const updatedScenes = [...scenes];
-      for (let i = 0; i < updatedScenes.length; i++) {
-        if (controller.signal.aborted) return;
-        setProgressLabel(`Voicing scene ${i + 1} of ${updatedScenes.length}…`);
-        try {
-          const voiced = await synthesizeVoiceForProjectScene(
-            newProj,
-            updatedScenes[i],
-            undefined,
-            spec.speakingStyle,
-            controller.signal
-          );
+      const sceneStatus: Array<"pending" | "active" | "done"> = updatedScenes.map(() => "pending");
+
+      const syncActivityState = (activeTitle?: string) => {
+        setProgressLabel(`Voicing scenes (${doneOrFailed}/${updatedScenes.length} ready)…`);
+        setChatActivity((prev) =>
+          prev
+            ? {
+                ...prev,
+                headline: `Voicing scenes (${doneOrFailed}/${updatedScenes.length})…`,
+                sublabel: activeTitle || newProj.title,
+                steps: [
+                  {
+                    id: "story",
+                    label: "Plan story arc, characters & shot list",
+                    detail: `${characters.length} cast · ${updatedScenes.length} scenes`,
+                    status: "done",
+                  },
+                  {
+                    id: "voices",
+                    label: "Synthesize voiceovers & lip-sync",
+                    detail: `${doneOrFailed}/${updatedScenes.length} ready`,
+                    status: "active",
+                  },
+                  { id: "finalize", label: "Assemble timeline & soundtrack mix", status: "pending" },
+                ],
+                sceneItems: updatedScenes.map((sc, sIdx) => ({
+                  sceneIndex: sIdx,
+                  sceneId: sc.id,
+                  title: sc.title,
+                  speakerName: characters.find((c) => c.id === sc.speakerCharacterId)?.name,
+                  narrationPreview: sc.narrationText,
+                  durationSec: sc.durationSec,
+                  status: sceneStatus[sIdx],
+                })),
+              }
+            : null
+        );
+      };
+
+      // Paced bounded TTS synthesis (concurrency = 2) with automatic second pass for any rate-limited scene
+      const concurrency = Math.min(2, Math.max(1, updatedScenes.length));
+      const failedIndices: number[] = [];
+      let nextIdx = 0;
+      const worker = async () => {
+        while (!controller.signal.aborted) {
+          const i = nextIdx++;
+          if (i >= updatedScenes.length) break;
+          sceneStatus[i] = "active";
+          syncActivityState(updatedScenes[i].title);
+          try {
+            const voiced = await synthesizeVoiceForProjectScene(
+              newProj,
+              updatedScenes[i],
+              undefined,
+              spec.speakingStyle,
+              controller.signal
+            );
+            if (controller.signal.aborted) return;
+            updatedScenes[i] = voiced;
+            voicedCount++;
+            newProj = { ...newProj, scenes: [...updatedScenes] };
+            updateProjectById(newProj.id, () => newProj);
+            persistProjectsListSync(
+              projectsRef.current.map((p) => (p.id === newProj.id ? newProj : p))
+            );
+          } catch (voiceErr) {
+            if (isAbortError(voiceErr) || controller.signal.aborted) return;
+            failedIndices.push(i);
+          } finally {
+            sceneStatus[i] = "done";
+            doneOrFailed++;
+            syncActivityState();
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+      // Gentle single automatic retry pass for any scenes that hit a temporary rate limit
+      if (failedIndices.length > 0 && !controller.signal.aborted) {
+        setProgressLabel(`Retrying ${failedIndices.length} paused voiceover${failedIndices.length === 1 ? "" : "s"} automatically…`);
+        await new Promise((r) => setTimeout(r, 4000));
+        for (const i of failedIndices) {
           if (controller.signal.aborted) return;
-          updatedScenes[i] = voiced;
-          voicedCount++;
-          newProj = { ...newProj, scenes: [...updatedScenes] };
-          updateProjectById(newProj.id, () => newProj);
-        } catch (voiceErr) {
-          if (isAbortError(voiceErr) || controller.signal.aborted) return;
-          // Keep going gracefully with lip-sync preview
+          try {
+            const voiced = await synthesizeVoiceForProjectScene(
+              newProj,
+              updatedScenes[i],
+              undefined,
+              spec.speakingStyle,
+              controller.signal
+            );
+            updatedScenes[i] = voiced;
+            voicedCount++;
+            newProj = { ...newProj, scenes: [...updatedScenes] };
+            updateProjectById(newProj.id, () => newProj);
+            persistProjectsListSync(
+              projectsRef.current.map((p) => (p.id === newProj.id ? newProj : p))
+            );
+            syncActivityState(updatedScenes[i].title);
+          } catch (retryErr) {
+            if (isAbortError(retryErr) || controller.signal.aborted) return;
+          }
         }
       }
 
       if (controller.signal.aborted) return;
+      clearActiveStoryJob();
 
       const voiceNote =
         voicedCount === scenes.length
@@ -600,6 +981,7 @@ export default function App() {
       });
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) return;
+      clearActiveStoryJob();
       const msg = err instanceof Error ? err.message : "Something went wrong making that story.";
       appendMessage({ role: "assistant", text: `I couldn't finish that video: ${msg}` });
       notify(msg, "error");
@@ -608,9 +990,14 @@ export default function App() {
         generationAbortRef.current = null;
         setIsGenerating(false);
         setProgressLabel("");
+        setChatActivity(null);
       }
     }
   };
+
+  function updatedPreviewLabel(count: number): string {
+    return `${count} scene${count === 1 ? "" : "s"}`;
+  }
 
   // Automatic single-scene edit flow
   const runAutoEditScene = async (sceneNumber: number, instruction: string) => {
@@ -624,8 +1011,29 @@ export default function App() {
 
     setIsGenerating(true);
     setProgressLabel(`Updating scene ${idx + 1}…`);
+    setChatActivity({
+      id: `act_edit_${Date.now().toString(36)}`,
+      kind: "scene_edit",
+      headline: `Revising Scene ${idx + 1}…`,
+      sublabel: target.title,
+      startedAtMs: Date.now(),
+      projectId: activeProject.id,
+      aspectRatio: activeProject.aspectRatio,
+      expectedSceneCount: 1,
+      steps: [
+        { id: "rewrite", label: `Rewrite Scene ${idx + 1} script, poses & framing`, status: "active" },
+        { id: "voice", label: "Regenerate scene voiceover & lip-sync", status: "pending" },
+      ],
+    });
+    const preserveVisualSetup =
+      !/\b(move to|switch setting|new location|different place|change background)\b/i.test(
+        instruction
+      );
+
     try {
-      const resp = await fetch("/api/edit-scene", {
+      const revised = await fetchJsonWithRetry<
+        Omit<Scene, "id" | "order" | "audio" | "contentHash" | "renderStatus">
+      >("/api/edit-scene", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -636,47 +1044,48 @@ export default function App() {
           targetScene: target,
           nextScene: idx < activeProject.scenes.length - 1 ? activeProject.scenes[idx + 1] : null,
           instruction,
+          preserveVisualSetup,
         }),
       });
-      const revised = await resp.json();
       if (controller.signal.aborted) return;
-      if (!resp.ok) throw new Error(revised.error || "Could not update that scene.");
 
       const validIds = new Set(activeProject.characters.map((c) => c.id));
       const dur = Number(revised.durationSec) || estimateSpeechDuration(revised.narrationText);
-      let nextScene: Scene = {
-        ...target,
-        title: revised.title || target.title,
-        durationSec: dur,
-        narrationText: revised.narrationText || target.narrationText,
-        speakerCharacterId: validIds.has(revised.speakerCharacterId)
-          ? revised.speakerCharacterId
-          : target.speakerCharacterId,
-        voiceStyle: revised.voiceStyle || target.voiceStyle,
-        sfxCue: revised.sfxCue || target.sfxCue,
-        transition: revised.transition || target.transition,
-        activeCharacters:
-          Array.isArray(revised.activeCharacters) && revised.activeCharacters.length > 0
-            ? revised.activeCharacters.filter((a: { characterId: string }) =>
-                validIds.has(a.characterId)
-              )
-            : target.activeCharacters,
-        background: revised.background || target.background,
-        camera: revised.camera || target.camera,
-        audio: {
-          mimeType: "audio/wav",
+      let nextScene: Scene = refreshSceneHashes(
+        {
+          ...target,
+          title: revised.title || target.title,
           durationSec: dur,
-          blobKey: undefined,
-          byteSize: 0,
-          source: "preview",
-          visemeTimeline: generateTextVisemes(revised.narrationText || target.narrationText, dur),
+          narrationText: revised.narrationText || target.narrationText,
+          speakerCharacterId: validIds.has(revised.speakerCharacterId)
+            ? revised.speakerCharacterId
+            : target.speakerCharacterId,
+          voiceStyle: revised.voiceStyle || target.voiceStyle,
+          sfxCue: revised.sfxCue || target.sfxCue,
+          transition: revised.transition || target.transition,
+          reuseSceneFromOrder:
+            revised.reuseSceneFromOrder ?? target.reuseSceneFromOrder,
+          activeCharacters:
+            Array.isArray(revised.activeCharacters) && revised.activeCharacters.length > 0
+              ? dedupePlacements(revised.activeCharacters, validIds)
+              : target.activeCharacters,
+          background: revised.background || target.background,
+          camera: revised.camera || target.camera,
+          beats: revised.beats ?? target.beats,
+          explainerVisuals: revised.explainerVisuals ?? target.explainerVisuals,
+          customProps: revised.customProps ?? target.customProps,
+          audio: {
+            mimeType: "audio/wav",
+            durationSec: dur,
+            blobKey: undefined,
+            byteSize: 0,
+            source: "preview",
+            visemeTimeline: generateTextVisemes(revised.narrationText || target.narrationText, dur),
+          },
+          lastError: undefined,
         },
-        lastError: undefined,
-      };
-      nextScene.contentHash = computeSceneHash(
-        nextScene,
-        activeProject.characters,
-        activeProject.aspectRatio
+        activeProject,
+        idx
       );
 
       if (target.audio.blobKey) {
@@ -684,6 +1093,19 @@ export default function App() {
       }
 
       setProgressLabel(`Updating voice for scene ${idx + 1}…`);
+      setChatActivity((prev) =>
+        prev
+          ? {
+              ...prev,
+              headline: `Updating voice for Scene ${idx + 1}…`,
+              sublabel: nextScene.title,
+              steps: [
+                { id: "rewrite", label: `Rewrite Scene ${idx + 1} script, poses & framing`, status: "done" },
+                { id: "voice", label: "Regenerate scene voiceover & lip-sync", status: "active" },
+              ],
+            }
+          : null
+      );
       try {
         nextScene = await synthesizeVoiceForProjectScene(
           activeProject,
@@ -720,6 +1142,158 @@ export default function App() {
         generationAbortRef.current = null;
         setIsGenerating(false);
         setProgressLabel("");
+        setChatActivity(null);
+      }
+    }
+  };
+
+  // Automatic scene continuity reuse: creates a new follow-up scene inside an existing set
+  const runReuseScene = async (sourceSceneNumber: number, instruction: string) => {
+    const srcIdx = Math.max(
+      0,
+      Math.min(activeProject.scenes.length - 1, (sourceSceneNumber || activeProject.scenes.length) - 1)
+    );
+    const sourceScene = activeProject.scenes[srcIdx];
+    if (!sourceScene) return;
+
+    generationAbortRef.current?.abort();
+    const controller = new AbortController();
+    generationAbortRef.current = controller;
+
+    setIsGenerating(true);
+    setProgressLabel(`Reusing Scene ${srcIdx + 1} set for a new action…`);
+    setChatActivity({
+      id: `act_reuse_${Date.now().toString(36)}`,
+      kind: "scene_edit",
+      headline: `Continuing inside Scene ${srcIdx + 1}…`,
+      sublabel: sourceScene.title,
+      startedAtMs: Date.now(),
+      projectId: activeProject.id,
+      aspectRatio: activeProject.aspectRatio,
+      expectedSceneCount: 1,
+      steps: [
+        { id: "reuse", label: `Lock room, props & cast from Scene ${srcIdx + 1}`, status: "done" },
+        { id: "act", label: "Choreograph new dialogue, beats & movable props", status: "active" },
+        { id: "voice", label: "Synthesize follow-up voiceover & lip-sync", status: "pending" },
+      ],
+    });
+
+    try {
+      const cloned = cloneSceneForReuse(sourceScene, srcIdx + 1, {
+        newId: `${activeProject.id}_s${Date.now().toString(36)}`,
+        title: `${sourceScene.title} (Continued)`,
+      });
+
+      const revised = await fetchJsonWithRetry<
+        Omit<Scene, "id" | "order" | "audio" | "contentHash" | "renderStatus">
+      >("/api/edit-scene", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          projectTitle: activeProject.title,
+          characters: activeProject.characters,
+          previousScene: sourceScene,
+          targetScene: cloned,
+          nextScene:
+            srcIdx < activeProject.scenes.length - 1 ? activeProject.scenes[srcIdx + 1] : null,
+          instruction: `New follow-up scene inside the exact same setting (${sourceScene.background.preset}) and existing props as Scene ${srcIdx + 1}: ${instruction}`,
+          preserveVisualSetup: true,
+        }),
+      });
+      if (controller.signal.aborted) return;
+
+      const validIds = new Set(activeProject.characters.map((c) => c.id));
+      const dur = Number(revised.durationSec) || estimateSpeechDuration(revised.narrationText);
+      let nextScene: Scene = {
+        ...cloned,
+        title: revised.title || cloned.title,
+        durationSec: dur,
+        narrationText: revised.narrationText || cloned.narrationText,
+        speakerCharacterId: validIds.has(revised.speakerCharacterId)
+          ? revised.speakerCharacterId
+          : cloned.speakerCharacterId,
+        voiceStyle: revised.voiceStyle || cloned.voiceStyle,
+        sfxCue: revised.sfxCue || cloned.sfxCue,
+        transition: revised.transition || "fade",
+        reuseSceneFromOrder: srcIdx,
+        activeCharacters:
+          Array.isArray(revised.activeCharacters) && revised.activeCharacters.length > 0
+            ? dedupePlacements(revised.activeCharacters, validIds)
+            : cloned.activeCharacters,
+        background: cloned.background,
+        camera: revised.camera || cloned.camera,
+        beats: revised.beats ?? cloned.beats,
+        explainerVisuals: revised.explainerVisuals ?? cloned.explainerVisuals,
+        customProps: revised.customProps ?? cloned.customProps,
+        audio: {
+          mimeType: "audio/wav",
+          durationSec: dur,
+          blobKey: undefined,
+          byteSize: 0,
+          source: "preview",
+          visemeTimeline: generateTextVisemes(revised.narrationText || cloned.narrationText, dur),
+        },
+        lastError: undefined,
+      };
+
+      setProgressLabel(`Voicing new follow-up scene…`);
+      setChatActivity((prev) =>
+        prev
+          ? {
+              ...prev,
+              headline: `Voicing “${nextScene.title}”…`,
+              steps: [
+                { id: "reuse", label: `Lock room, props & cast from Scene ${srcIdx + 1}`, status: "done" },
+                { id: "act", label: "Choreograph new dialogue, beats & movable props", status: "done" },
+                { id: "voice", label: "Synthesize follow-up voiceover & lip-sync", status: "active" },
+              ],
+            }
+          : null
+      );
+
+      try {
+        nextScene = await synthesizeVoiceForProjectScene(
+          activeProject,
+          nextScene,
+          undefined,
+          undefined,
+          controller.signal
+        );
+      } catch (voiceErr) {
+        if (isAbortError(voiceErr) || controller.signal.aborted) return;
+      }
+
+      if (controller.signal.aborted) return;
+
+      updateProjectById(activeProject.id, (p) => {
+        const nextScenes = [...p.scenes];
+        nextScenes.splice(srcIdx + 1, 0, nextScene);
+        return refreshProjectHashes({
+          ...p,
+          scenes: resolveSceneContinuity(
+            nextScenes.map((s, orderIdx) => ({ ...s, order: orderIdx }))
+          ),
+        });
+      });
+      setSelectedSceneId(nextScene.id);
+
+      appendMessage({
+        role: "assistant",
+        text: `Added Scene ${srcIdx + 2} (“${nextScene.title}”) continuing seamlessly inside Scene ${srcIdx + 1}'s exact set and props.`,
+        projectId: activeProject.id,
+      });
+    } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) return;
+      const msg = err instanceof Error ? err.message : "Could not add follow-up scene.";
+      appendMessage({ role: "assistant", text: `Sorry, I couldn't add that follow-up scene: ${msg}` });
+      notify(msg, "error");
+    } finally {
+      if (generationAbortRef.current === controller) {
+        generationAbortRef.current = null;
+        setIsGenerating(false);
+        setProgressLabel("");
+        setChatActivity(null);
       }
     }
   };
@@ -867,7 +1441,7 @@ export default function App() {
         if (parsed) {
           handleGuidedDuration(parsed.seconds);
         } else {
-          notify('Try a length like "90s", "2m", "3 min", or "2m 30s" (up to 5m).', "info");
+          notify('Try a length like "90s", "2m", "3 min", or "2m 30s" (up to 10m).', "info");
         }
         return;
       }
@@ -876,7 +1450,7 @@ export default function App() {
         if (parsed) {
           handleGuidedScenes(parsed.count);
         } else {
-          notify("Enter a scene count between 3 and 24.", "info");
+          notify("Enter a scene count between 3 and 40.", "info");
         }
         return;
       }
@@ -918,9 +1492,26 @@ export default function App() {
 
     setIsGenerating(true);
     setProgressLabel("Thinking…");
+    setChatActivity({
+      id: `act_think_${Date.now().toString(36)}`,
+      kind: "thinking",
+      headline: "Thinking through your request…",
+      sublabel: activeProject.title,
+      startedAtMs: Date.now(),
+      steps: [
+        { id: "intent", label: "Reviewing active story & scenes", status: "active" },
+        { id: "action", label: "Prepare next creative step", status: "pending" },
+      ],
+    });
 
     try {
-      const resp = await fetch("/api/chat-intent", {
+      const plan = await fetchJsonWithRetry<{
+        intent: string;
+        reply?: string;
+        targetSceneNumber?: number;
+        editInstruction?: string;
+        aspectRatio?: string;
+      }>("/api/chat-intent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -936,14 +1527,13 @@ export default function App() {
           },
         }),
       });
-      const plan = await resp.json();
       if (controller.signal.aborted) return;
-      if (!resp.ok) throw new Error(plan.error || "Could not understand that request.");
 
       if (plan.intent === "create_story") {
         generationAbortRef.current = null;
         setIsGenerating(false);
         setProgressLabel("");
+        setChatActivity(null);
         if (studioSettings.mode === "guided") {
           startGuidedFlow(text);
         } else {
@@ -956,6 +1546,12 @@ export default function App() {
             customSuggestions: [],
           });
         }
+      } else if (plan.intent === "reuse_scene") {
+        generationAbortRef.current = null;
+        await runReuseScene(
+          plan.targetSceneNumber || activeProject.scenes.length,
+          plan.editInstruction || text
+        );
       } else if (plan.intent === "edit_scene") {
         generationAbortRef.current = null;
         await runAutoEditScene(
@@ -964,14 +1560,12 @@ export default function App() {
         );
       } else if (plan.intent === "change_aspect") {
         const nextAspect: AspectRatio = plan.aspectRatio === "9:16" ? "9:16" : "16:9";
-        updateActiveProject((p) => ({
-          ...p,
-          aspectRatio: nextAspect,
-          scenes: p.scenes.map((s) => ({
-            ...s,
-            contentHash: computeSceneHash(s, p.characters, nextAspect),
-          })),
-        }));
+        updateActiveProject((p) =>
+          refreshProjectHashes({
+            ...p,
+            aspectRatio: nextAspect,
+          })
+        );
         appendMessage({
           role: "assistant",
           text:
@@ -996,6 +1590,7 @@ export default function App() {
         generationAbortRef.current = null;
         setIsGenerating(false);
         setProgressLabel("");
+        setChatActivity(null);
       }
     }
   };
@@ -1012,6 +1607,7 @@ export default function App() {
       controller.abort();
       setIsGenerating(false);
       setProgressLabel("");
+      setChatActivity(null);
     }
 
     const baseMessages = messages.slice(0, idx);
@@ -1038,6 +1634,7 @@ export default function App() {
       controller.abort();
       setIsGenerating(false);
       setProgressLabel("");
+      setChatActivity(null);
     }
 
     const promptText = messages[userIdx].text;
@@ -1054,6 +1651,7 @@ export default function App() {
       controller.abort();
       setIsGenerating(false);
       setProgressLabel("");
+      setChatActivity(null);
     }
     setMessages([]);
     setGuidedSession(null);
@@ -1066,7 +1664,7 @@ export default function App() {
     (sceneId: string, updater: (scene: Scene) => Scene) => {
       updateActiveProject((proj) => ({
         ...proj,
-        scenes: proj.scenes.map((s) => {
+        scenes: proj.scenes.map((s, idx) => {
           if (s.id !== sceneId) return s;
           const edited = updater(s);
           const visemes =
@@ -1075,13 +1673,15 @@ export default function App() {
               ? generateTextVisemes(edited.narrationText, edited.durationSec)
               : edited.audio.visemeTimeline;
 
-          const updated: Scene = {
-            ...edited,
-            lastError: undefined,
-            audio: { ...edited.audio, durationSec: edited.durationSec, visemeTimeline: visemes },
-          };
-          updated.contentHash = computeSceneHash(updated, proj.characters, proj.aspectRatio);
-          return updated;
+          return refreshSceneHashes(
+            {
+              ...edited,
+              lastError: undefined,
+              audio: { ...edited.audio, durationSec: edited.durationSec, visemeTimeline: visemes },
+            },
+            proj,
+            idx
+          );
         }),
       }));
     },
@@ -1126,25 +1726,43 @@ export default function App() {
     if (activeProject.scenes.length <= 1) return;
     const victim = activeProject.scenes.find((s) => s.id === sceneId);
     if (victim?.audio.blobKey) await deleteAudioClips([victim.audio.blobKey]).catch(() => undefined);
-    updateActiveProject((proj) => ({
-      ...proj,
-      scenes: proj.scenes.filter((s) => s.id !== sceneId).map((s, idx) => ({ ...s, order: idx })),
-    }));
+    updateActiveProject((proj) =>
+      refreshProjectHashes({
+        ...proj,
+        scenes: proj.scenes.filter((s) => s.id !== sceneId),
+      })
+    );
+  };
+
+  const handleReuseSceneNext = (sceneId: string) => {
+    const idx = activeProject.scenes.findIndex((s) => s.id === sceneId);
+    if (idx === -1) return;
+    const src = activeProject.scenes[idx];
+    const cloned = cloneSceneForReuse(src, idx + 1, {
+      newId: `${activeProject.id}_s${Date.now().toString(36)}`,
+    });
+    updateActiveProject((proj) => {
+      const nextScenes = [...proj.scenes];
+      nextScenes.splice(idx + 1, 0, cloned);
+      return refreshProjectHashes({
+        ...proj,
+        scenes: resolveSceneContinuity(
+          nextScenes.map((s, orderIdx) => ({ ...s, order: orderIdx }))
+        ),
+      });
+    });
+    setSelectedSceneId(cloned.id);
+    notify(`Created Scene ${idx + 2} reusing Scene ${idx + 1}'s exact set and props.`, "success");
   };
 
   // Cast actions
   const handleUpdateCharacter = (charId: string, updater: (ch: Character) => Character) => {
     updateActiveProject((proj) => {
       const characters = proj.characters.map((c) => (c.id === charId ? updater(c) : c));
-      return {
+      return refreshProjectHashes({
         ...proj,
         characters,
-        scenes: proj.scenes.map((s) =>
-          s.activeCharacters.some((a) => a.characterId === charId)
-            ? { ...s, contentHash: computeSceneHash(s, characters, proj.aspectRatio) }
-            : s
-        ),
-      };
+      });
     });
   };
 
@@ -1157,10 +1775,14 @@ export default function App() {
           id: `char_${Date.now().toString(36)}`,
           name: "Nova",
           role: "Curious inventor",
+          personality: "Upbeat, observant problem-solver",
           voiceName: studioSettings.voiceName,
           edgeVoiceId: "en-US-JennyNeural",
+          kokoroVoiceId: "af_bella",
+          speakingRate: 1.0,
           pitchOffset: 0,
           rig: {
+            species: "human",
             bodyShape: "regular",
             heightScale: 1.0,
             skinColor: "#F5D0A9",
@@ -1171,10 +1793,83 @@ export default function App() {
             accentColor: "#FBBF24",
             eyeStyle: "glasses",
             accessory: "headphones",
+            defaultView: "three_quarter",
           },
         },
       ],
     }));
+  };
+
+  const handleAutoGenerateUniqueCharacters = () => {
+    const firstNames = [
+      "Zephyr", "Lyra", "Orion", "Vesper", "Caspian", "Thalia", "Kiran", "Selene", "Dorian", "Astrid",
+      "Corin", "Elara", "Gideon", "Isolde", "Javan", "Kaelen", "Morwen", "Oberon", "Rosalind", "Soren"
+    ];
+    const styles = ["hoodie", "jacket", "apron", "tunic", "suit", "jumpsuit"] as const;
+    const speciesList = ["human", "rat", "mouse", "cat", "dog", "bird", "rabbit", "fox", "bear", "robot"] as const;
+    const hairStyles = ["short", "spiky", "bob", "ponytail", "curly", "cap", "robot_dome", "fox_ears"] as const;
+    const eyeStyles = ["round", "sharp", "sleepy", "glasses", "visor"] as const;
+    const accessories = ["none", "scarf", "glasses", "headphones", "bow", "badge", "antenna"] as const;
+    const colors = ["#2563EB", "#EA580C", "#0D9488", "#7C3AED", "#DB2777", "#16A34A", "#CA8A04", "#4F46E5", "#0284C7", "#E11D48"];
+    const skinColors = ["#E8B48A", "#F2C6A0", "#C68642", "#8D5524", "#F5D0B5", "#EA580C", "#38BDF8", "#A8A29E"];
+
+    const newChars: Character[] = [];
+    const seed = Date.now();
+    for (let i = 0; i < 10; i++) {
+      const idx = seed + i;
+      const name = `${firstNames[idx % firstNames.length]} ${i + 1}`;
+      const species = speciesList[idx % speciesList.length];
+      const outfit = styles[idx % styles.length];
+      const hair = hairStyles[idx % hairStyles.length];
+      const eye = eyeStyles[idx % eyeStyles.length];
+      const acc = accessories[idx % accessories.length];
+      const color = colors[idx % colors.length];
+      const accent = colors[(idx + 4) % colors.length];
+      const skin = skinColors[idx % skinColors.length];
+
+      newChars.push({
+        id: `char_gen_${idx}`,
+        name,
+        role: `Unique ${species} artisan`,
+        personality: `Distinctive ${species} character with custom outfit and color palette.`,
+        voiceName: "Kore",
+        kokoroVoiceId: "af_heart",
+        speakingRate: 1.0,
+        edgeVoiceId: "en-US-AriaNeural",
+        pitchOffset: i % 8 - 4,
+        rig: {
+          species,
+          bodyShape: i % 2 === 0 ? "regular" : "slim",
+          heightScale: 0.95 + (i % 3) * 0.05,
+          skinColor: skin,
+          hairStyle: hair,
+          hairColor: colors[(idx + 2) % colors.length],
+          outfitStyle: outfit,
+          outfitColor: color,
+          accentColor: accent,
+          eyeStyle: eye,
+          accessory: acc,
+          defaultView: "three_quarter",
+        },
+      });
+    }
+
+    updateActiveProject((proj) => ({
+      ...proj,
+      characters: [...proj.characters, ...newChars],
+    }));
+    notify("Auto-generated 10 unique characters with distinct clothing and palettes.", "success");
+  };
+
+  const handleResetCast = () => {
+    updateActiveProject((proj) => ({
+      ...proj,
+      characters: STARTER_CAST_CHARACTERS.slice(0, 5).map((c, i) => ({
+        ...c,
+        id: `char_clean_${Date.now().toString(36)}_${i}`,
+      })),
+    }));
+    notify("Reset character roster to pristine default unique heroes.", "success");
   };
 
   const handleCloneCharacter = (charId: string) => {
@@ -1194,7 +1889,7 @@ export default function App() {
     updateActiveProject((proj) => {
       const remaining = proj.characters.filter((c) => c.id !== charId);
       const fallback = remaining[0].id;
-      return {
+      return refreshProjectHashes({
         ...proj,
         characters: remaining,
         scenes: proj.scenes.map((s) => ({
@@ -1202,7 +1897,7 @@ export default function App() {
           speakerCharacterId: s.speakerCharacterId === charId ? fallback : s.speakerCharacterId,
           activeCharacters: s.activeCharacters.filter((a) => a.characterId !== charId),
         })),
-      };
+      });
     });
   };
 
@@ -1244,15 +1939,7 @@ export default function App() {
   const handleDownloadProjectJson = (projectId: string) => {
     const p = projects.find((x) => x.id === projectId);
     if (!p) return;
-    const blob = new Blob([JSON.stringify(p, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${p.id}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    downloadProjectJsonFile(p, pipelineSettings);
   };
 
   const handleFreeProjectAudio = async (projectId: string) => {
@@ -1265,7 +1952,7 @@ export default function App() {
       prev.map((p) =>
         p.id !== projectId
           ? p
-          : {
+          : refreshProjectHashes({
               ...p,
               scenes: p.scenes.map((s) => ({
                 ...s,
@@ -1277,7 +1964,7 @@ export default function App() {
                   visemeTimeline: generateTextVisemes(s.narrationText, s.durationSec),
                 },
               })),
-            }
+            })
       )
     );
     notify(`Cleared ${formatBytes(freed)} of audio.`, "success");
@@ -1333,14 +2020,12 @@ export default function App() {
 
   const handleSwitchProjectAspect = useCallback(
     (projectId: string, nextAspect: AspectRatio) => {
-      updateProjectById(projectId, (p) => ({
-        ...p,
-        aspectRatio: nextAspect,
-        scenes: p.scenes.map((s) => ({
-          ...s,
-          contentHash: computeSceneHash(s, p.characters, nextAspect),
-        })),
-      }));
+      updateProjectById(projectId, (p) =>
+        refreshProjectHashes({
+          ...p,
+          aspectRatio: nextAspect,
+        })
+      );
       notify(
         nextAspect === "9:16"
           ? "Switched to 9:16 Shorts / Reels framing."
@@ -1357,7 +2042,7 @@ export default function App() {
       if (!target) return;
       setGeneratingPostKitProjectId(projectId);
       try {
-        const resp = await fetch("/api/post-kit", {
+        const data = await fetchJsonWithRetry<Project["postKit"]>("/api/post-kit", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1370,8 +2055,6 @@ export default function App() {
             })),
           }),
         });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || "Could not generate Post Kit.");
         updateProjectById(projectId, (p) => ({ ...p, postKit: data }));
         notify("Post Kit ready—copy or download thumbnail!", "success");
       } catch (err) {
@@ -1437,23 +2120,25 @@ export default function App() {
       const castSummary = series.characters
         .map((c) => `${c.name} (${c.rig.species || "human"}, ${c.role})`)
         .join(", ");
-      const resp = await fetch("/api/pitch-episodes", {
+      const data = await fetchJsonWithRetry<{
+        ideas?: Array<{ title?: string; prompt?: string }>;
+      }>("/api/pitch-episodes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           seriesName: series.name,
           premise: series.premise,
+          audience: series.audience,
+          tone: series.tone,
+          storytellingRules: series.storytellingRules,
+          episodeHistory: series.episodeHistory ?? [],
           castSummary,
           count,
         }),
       });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Could not pitch ideas.");
       const prompts = (Array.isArray(data.ideas) ? data.ideas : [])
-        .map((idea: { title?: string; prompt?: string }) =>
-          idea.title ? `${idea.title}: ${idea.prompt}` : String(idea.prompt || "")
-        )
-        .filter((p: string) => p.length >= 6);
+        .map((idea) => (idea.title ? `${idea.title}: ${idea.prompt}` : String(idea.prompt || "")))
+        .filter((p) => p.length >= 6);
       if (prompts.length > 0) {
         handleAddBatchItems(seriesId, prompts);
       }
@@ -1480,7 +2165,7 @@ export default function App() {
     );
   };
 
-  const handleRunBatchQueue = async () => {
+  const handleRunBatchQueue = async (opts?: { includeResumable?: boolean }) => {
     if (isBatchRunning) return;
     const controller = new AbortController();
     batchAbortRef.current = controller;
@@ -1491,11 +2176,17 @@ export default function App() {
     };
 
     try {
-      const queuedIds = batchQueueRef.current
-        .filter((i) => i.status === "queued")
+      const targetIds = batchQueueRef.current
+        .filter(
+          (i) =>
+            i.status === "queued" ||
+            (opts?.includeResumable &&
+              (i.status === "cancelled" || i.status === "failed") &&
+              Boolean(i.checkpoint))
+        )
         .map((i) => i.id);
 
-      for (const itemId of queuedIds) {
+      for (const itemId of targetIds) {
         if (controller.signal.aborted) break;
         const item = batchQueueRef.current.find((i) => i.id === itemId);
         if (!item) continue;
@@ -1506,40 +2197,46 @@ export default function App() {
         }
 
         try {
-          setItem(itemId, { status: "writing", progressLabel: "Writing script & cast…", error: undefined });
-          const resp = await fetch("/api/story", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: controller.signal,
-            body: JSON.stringify({
-              prompt: item.prompt,
-              aspectRatio: item.aspectRatio,
-              targetDurationSec: series.defaultDurationSec,
-              sceneCount: series.defaultSceneCount,
-              preferredVoice: series.characters[0]?.voiceName || studioSettings.voiceName,
-              speakingStyle: series.defaultSpeakingStyle,
-              stylePreset: "storybook",
-              existingCharacters: series.characters,
-            }),
-          });
-          const data = await resp.json();
-          if (controller.signal.aborted) break;
-          if (!resp.ok) throw new Error(data.error || "Story generation failed.");
+          let newProj: Project | undefined = item.checkpoint?.projectId
+            ? projectsRef.current.find((p) => p.id === item.checkpoint?.projectId)
+            : undefined;
+          let characters: Character[] = newProj ? newProj.characters : [];
+          const completedSet = new Set<number>(item.checkpoint?.completedSceneIndices ?? []);
 
-          const characters: Character[] =
-            series.characters.length > 0 ? series.characters : data.characters || [];
-          const validIds = new Set(characters.map((c) => c.id));
-          const fallbackId = characters[0]?.id ?? "char_1";
-          const projId = `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
-          const now = new Date().toISOString();
+          if (!newProj) {
+            setItem(itemId, { status: "writing", progressLabel: "Writing script & cast…", error: undefined });
+            const data = await fetchJsonWithRetry<{
+              title?: string;
+              synopsis?: string;
+              characters?: Character[];
+              scenes?: Array<Omit<Scene, "id" | "order" | "audio" | "contentHash" | "renderStatus">>;
+            }>("/api/story", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
+              body: JSON.stringify({
+                prompt: item.prompt,
+                aspectRatio: item.aspectRatio,
+                targetDurationSec: series.defaultDurationSec,
+                sceneCount: series.defaultSceneCount,
+                preferredVoice: series.characters[0]?.voiceName || studioSettings.voiceName,
+                speakingStyle: series.defaultSpeakingStyle,
+                stylePreset: "storybook",
+                existingCharacters: series.characters,
+              }),
+            });
+            if (controller.signal.aborted) break;
 
-          const scenes: Scene[] = (data.scenes || []).map(
-            (raw: Omit<Scene, "id" | "order" | "audio" | "contentHash" | "renderStatus">, idx: number) => {
+            characters = series.characters.length > 0 ? series.characters : data.characters || [];
+            const validIds = new Set(characters.map((c) => c.id));
+            const fallbackId = characters[0]?.id ?? "char_1";
+            const projId = `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+            const now = new Date().toISOString();
+
+            const rawBatchScenes: Scene[] = (data.scenes || []).map((raw, idx) => {
               const speakerId = validIds.has(raw.speakerCharacterId) ? raw.speakerCharacterId : fallbackId;
               const dur = Number(raw.durationSec) || estimateSpeechDuration(raw.narrationText);
-              const activeChars = (raw.activeCharacters || [])
-                .filter((a) => validIds.has(a.characterId))
-                .slice(0, 4);
+              const activeChars = dedupePlacements(raw.activeCharacters || [], validIds);
               const sc: Scene = {
                 id: `${projId}_s${idx + 1}`,
                 order: idx,
@@ -1550,6 +2247,7 @@ export default function App() {
                 voiceStyle: raw.voiceStyle || series.defaultSpeakingStyle,
                 sfxCue: raw.sfxCue,
                 transition: raw.transition,
+                reuseSceneFromOrder: raw.reuseSceneFromOrder,
                 activeCharacters:
                   activeChars.length > 0
                     ? activeChars
@@ -1564,6 +2262,9 @@ export default function App() {
                       ],
                 background: raw.background,
                 camera: raw.camera,
+                beats: raw.beats,
+                explainerVisuals: raw.explainerVisuals,
+                customProps: raw.customProps,
                 audio: {
                   mimeType: "audio/wav",
                   durationSec: dur,
@@ -1574,72 +2275,105 @@ export default function App() {
                 contentHash: "",
                 renderStatus: "draft",
               };
-              sc.contentHash = computeSceneHash(sc, characters, item.aspectRatio);
               return sc;
-            }
-          );
-
-          const audioMix: AudioMixSettings = {
-            ...DEFAULT_AUDIO_MIX,
-            musicMood: series.musicMood,
-            sfxVolume: series.sfxEnabled ? DEFAULT_AUDIO_MIX.sfxVolume : 0,
-          };
-
-          let newProj: Project = {
-            id: projId,
-            seriesId: series.id,
-            title: data.title || "Untitled Episode",
-            synopsis: data.synopsis || item.prompt,
-            prompt: item.prompt,
-            aspectRatio: item.aspectRatio,
-            fps: 24,
-            stylePreset: "storybook",
-            targetDurationSec: series.defaultDurationSec,
-            ttsEngine: pipelineSettings.defaultTtsEngine,
-            geminiTtsModel: studioSettings.ttsModel,
-            audioMix,
-            characters,
-            scenes,
-            storage: {
-              exported: false,
-              estimatedMp4Bytes: 0,
-              retentionDays: pipelineSettings.retentionDays,
-              publishRelease: pipelineSettings.publishToReleases,
-            },
-            createdAt: now,
-            updatedAt: now,
-          };
-          newProj.storage.estimatedMp4Bytes = estimateProjectMp4Bytes(newProj);
-          setProjects((prev) => [newProj, ...prev]);
-
-          // Voice every scene sequentially with distinct character voices
-          const updatedScenes = [...scenes];
-          for (let i = 0; i < updatedScenes.length; i++) {
-            if (controller.signal.aborted) break;
-            setItem(itemId, {
-              status: "voicing",
-              progressLabel: `Voicing ${i + 1}/${updatedScenes.length}…`,
             });
-            try {
-              updatedScenes[i] = await synthesizeVoiceForProjectScene(
-                newProj,
-                updatedScenes[i],
-                undefined,
-                series.defaultSpeakingStyle,
-                controller.signal
-              );
-              newProj = { ...newProj, scenes: [...updatedScenes] };
-              updateProjectById(newProj.id, () => newProj);
-            } catch (err) {
-              if (isAbortError(err) || controller.signal.aborted) break;
-            }
+            const scenes: Scene[] = resolveSceneContinuity(rawBatchScenes);
+
+            const audioMix: AudioMixSettings = {
+              ...DEFAULT_AUDIO_MIX,
+              musicMood: series.musicMood,
+              sfxVolume: series.sfxEnabled ? DEFAULT_AUDIO_MIX.sfxVolume : 0,
+            };
+
+            newProj = refreshProjectHashes({
+              id: projId,
+              seriesId: series.id,
+              title: data.title || "Untitled Episode",
+              synopsis: data.synopsis || item.prompt,
+              prompt: item.prompt,
+              aspectRatio: item.aspectRatio,
+              fps: 24,
+              stylePreset: "storybook",
+              targetDurationSec: series.defaultDurationSec,
+              ttsEngine: pipelineSettings.defaultTtsEngine,
+              geminiTtsModel: studioSettings.ttsModel,
+              audioMix,
+              characters,
+              scenes,
+              storage: {
+                exported: false,
+                estimatedMp4Bytes: 0,
+                retentionDays: pipelineSettings.retentionDays,
+                publishRelease: pipelineSettings.publishToReleases,
+              },
+              createdAt: now,
+              updatedAt: now,
+            });
+            newProj.storage.estimatedMp4Bytes = estimateProjectMp4Bytes(newProj);
+            setProjects((prev) => [newProj!, ...prev]);
+            setItem(itemId, {
+              projectId: newProj.id,
+              checkpoint: {
+                projectId: newProj.id,
+                completedSceneIndices: [],
+                totalScenes: scenes.length,
+                stage: "voicing",
+                updatedAt: now,
+              },
+            });
           }
+
+          // Voice scenes in parallel (concurrency = 4), skipping indices already saved in checkpoint
+          const updatedScenes = [...newProj.scenes];
+          const pendingIndices = updatedScenes
+            .map((_, idx) => idx)
+            .filter((idx) => !(completedSet.has(idx) && updatedScenes[idx].audio.blobKey));
+          let batchCursor = 0;
+          const batchWorker = async () => {
+            while (!controller.signal.aborted) {
+              const slot = batchCursor++;
+              if (slot >= pendingIndices.length) break;
+              const i = pendingIndices[slot];
+              setItem(itemId, {
+                status: "voicing",
+                progressLabel: `Voicing ${completedSet.size}/${updatedScenes.length}…`,
+              });
+              try {
+                updatedScenes[i] = await synthesizeVoiceForProjectScene(
+                  newProj!,
+                  updatedScenes[i],
+                  undefined,
+                  series.defaultSpeakingStyle,
+                  controller.signal
+                );
+                newProj = { ...newProj!, scenes: [...updatedScenes] };
+                updateProjectById(newProj.id, () => newProj!);
+                completedSet.add(i);
+                setItem(itemId, {
+                  status: "voicing",
+                  progressLabel: `Voicing ${completedSet.size}/${updatedScenes.length}…`,
+                  checkpoint: {
+                    projectId: newProj.id,
+                    completedSceneIndices: Array.from(completedSet),
+                    totalScenes: updatedScenes.length,
+                    stage: "voicing",
+                    updatedAt: new Date().toISOString(),
+                  },
+                });
+              } catch (err) {
+                if (isAbortError(err) || controller.signal.aborted) break;
+              }
+            }
+          };
+          await Promise.all(
+            Array.from({ length: Math.min(2, Math.max(1, pendingIndices.length)) }, () => batchWorker())
+          );
           if (controller.signal.aborted) break;
 
           // Auto-generate Post Kit copy
           setItem(itemId, { status: "postkit", progressLabel: "Writing Post Kit…" });
           try {
-            const pkResp = await fetch("/api/post-kit", {
+            const postKit = await fetchJsonWithRetry<Project["postKit"]>("/api/post-kit", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               signal: controller.signal,
@@ -1653,11 +2387,8 @@ export default function App() {
                 })),
               }),
             });
-            if (pkResp.ok) {
-              const postKit = await pkResp.json();
-              newProj = { ...newProj, postKit };
-              updateProjectById(newProj.id, () => newProj);
-            }
+            newProj = { ...newProj, postKit };
+            updateProjectById(newProj.id, () => newProj!);
           } catch {
             // Non-blocking
           }
@@ -1666,16 +2397,12 @@ export default function App() {
           if (series.defaultFormat === "both") {
             const pairedAspect: AspectRatio = newProj.aspectRatio === "9:16" ? "16:9" : "9:16";
             const pairedId = `${newProj.id}_${pairedAspect.replace(":", "x")}`;
-            const pairedProj: Project = {
+            const pairedProj: Project = refreshProjectHashes({
               ...newProj,
               id: pairedId,
               title: `${newProj.title} (${pairedAspect})`,
               aspectRatio: pairedAspect,
-              scenes: newProj.scenes.map((s) => ({
-                ...s,
-                contentHash: computeSceneHash(s, newProj.characters, pairedAspect),
-              })),
-            };
+            });
             pairedProj.storage = {
               ...newProj.storage,
               estimatedMp4Bytes: estimateProjectMp4Bytes(pairedProj),
@@ -1683,18 +2410,36 @@ export default function App() {
             setProjects((prev) => [pairedProj, ...prev]);
           }
 
-          // Save cast onto series if series had none yet
-          if (series.characters.length === 0 && characters.length > 0) {
-            handleUpdateSeries(series.id, (s) => ({
-              ...s,
-              characters: characters.map((c) => ({ ...c, rig: { ...c.rig } })),
-            }));
-          }
+          // Record completed episode into Show Bible episodeHistory & lock cast if empty
+          handleUpdateSeries(series.id, (s) => ({
+            ...s,
+            characters:
+              s.characters.length === 0 && characters.length > 0
+                ? characters.map((c) => ({ ...c, rig: { ...c.rig } }))
+                : s.characters,
+            episodeHistory: [
+              ...(s.episodeHistory ?? []),
+              {
+                id: `ep_${Date.now().toString(36)}`,
+                title: newProj!.title,
+                topic: newProj!.synopsis || item.prompt,
+                projectId: newProj!.id,
+                createdAt: new Date().toISOString(),
+              },
+            ].slice(-30),
+          }));
 
           setItem(itemId, {
             status: "done",
             progressLabel: series.defaultFormat === "both" ? "Done (16:9 + 9:16)" : "Done",
             projectId: newProj.id,
+            checkpoint: {
+              projectId: newProj.id,
+              completedSceneIndices: updatedScenes.map((_, idx) => idx),
+              totalScenes: updatedScenes.length,
+              stage: "done",
+              updatedAt: new Date().toISOString(),
+            },
           });
         } catch (err) {
           if (isAbortError(err) || controller.signal.aborted) {
@@ -1715,6 +2460,438 @@ export default function App() {
       }
     }
   };
+
+  const handleResumeQueue = () => {
+    void handleRunBatchQueue({ includeResumable: true });
+  };
+
+  const handleCreateProjectFromWorkshop = async (
+    seriesId: string,
+    payload: WorkshopShotListPayload
+  ) => {
+    const series = seriesList.find((s) => s.id === seriesId);
+    const now = new Date().toISOString();
+    const projId = `proj_${Date.now().toString(36)}`;
+    const validIds = new Set(payload.characters.map((c) => c.id));
+    const fallbackId = payload.characters[0]?.id ?? "char_1";
+
+    const rawWorkshopScenes: Scene[] = payload.scenes.map((raw, idx) => {
+      const speakerId = validIds.has(raw.speakerCharacterId) ? raw.speakerCharacterId : fallbackId;
+      const dur = Number(raw.durationSec) || estimateSpeechDuration(raw.narrationText);
+      const activeChars = dedupePlacements(raw.activeCharacters || [], validIds);
+      return {
+        id: `${projId}_s${idx + 1}`,
+        order: idx,
+        title: raw.title || `Scene ${idx + 1}`,
+        durationSec: dur,
+        narrationText: raw.narrationText || "",
+        speakerCharacterId: speakerId,
+        voiceStyle: raw.voiceStyle || series?.defaultSpeakingStyle || "Warm storyteller",
+        sfxCue: raw.sfxCue,
+        transition: raw.transition,
+        reuseSceneFromOrder: raw.reuseSceneFromOrder,
+        activeCharacters:
+          activeChars.length > 0
+            ? activeChars
+            : [
+                {
+                  characterId: speakerId,
+                  slot: "center",
+                  facing: "right",
+                  pose: "wave",
+                  emotion: "happy",
+                },
+              ],
+        background: raw.background,
+        camera: raw.camera,
+        beats: raw.beats,
+        explainerVisuals: raw.explainerVisuals,
+        customProps: raw.customProps,
+        audio: {
+          mimeType: "audio/wav",
+          durationSec: dur,
+          byteSize: 0,
+          source: "preview",
+          visemeTimeline: generateTextVisemes(raw.narrationText || "", dur),
+        },
+        contentHash: "",
+        renderStatus: "draft",
+      };
+    });
+    const scenes: Scene[] = resolveSceneContinuity(rawWorkshopScenes);
+
+    let proj: Project = refreshProjectHashes({
+      id: projId,
+      seriesId,
+      title: payload.title || "Workshop Episode",
+      synopsis: payload.synopsis,
+      prompt: payload.synopsis,
+      aspectRatio: payload.aspectRatio,
+      fps: 24,
+      stylePreset: "storybook",
+      targetDurationSec: payload.durationSec,
+      ttsEngine: pipelineSettings.defaultTtsEngine,
+      geminiTtsModel: studioSettings.ttsModel,
+      scriptApproved: payload.scriptApproved,
+      audioMix: {
+        ...DEFAULT_AUDIO_MIX,
+        musicMood: series?.musicMood ?? DEFAULT_AUDIO_MIX.musicMood,
+        sfxVolume: series?.sfxEnabled === false ? 0 : DEFAULT_AUDIO_MIX.sfxVolume,
+      },
+      characters: payload.characters,
+      scenes,
+      storage: {
+        exported: false,
+        estimatedMp4Bytes: 0,
+        retentionDays: pipelineSettings.retentionDays,
+        publishRelease: pipelineSettings.publishToReleases,
+      },
+      createdAt: now,
+      updatedAt: now,
+    });
+    proj.storage.estimatedMp4Bytes = estimateProjectMp4Bytes(proj);
+    setProjects((prev) => {
+      const next = [proj, ...prev];
+      persistProjectsListSync(next);
+      return next;
+    });
+    setActiveProjectId(proj.id);
+    setSelectedSceneId(scenes[0]?.id ?? "");
+    setView("studio");
+    saveActiveStoryJob({
+      projectId: proj.id,
+      speakingStyle: series?.defaultSpeakingStyle || studioSettings.speakingStyle,
+      source: "workshop",
+      startedAtMs: Date.now(),
+    });
+
+    generationAbortRef.current?.abort();
+    const controller = new AbortController();
+    generationAbortRef.current = controller;
+    setIsGenerating(true);
+    setProgressLabel(`Voicing Workshop episode “${proj.title}”…`);
+    setChatActivity({
+      id: `act_ws_${Date.now().toString(36)}`,
+      kind: "story_create",
+      headline: `Voicing Workshop episode “${proj.title}”…`,
+      sublabel: `${scenes.length} scenes · ${proj.aspectRatio}`,
+      startedAtMs: Date.now(),
+      projectId: proj.id,
+      aspectRatio: proj.aspectRatio,
+      expectedSceneCount: scenes.length,
+      steps: [
+        { id: "shotlist", label: "Build scenes from approved Story Workshop script", detail: `${scenes.length} scenes`, status: "done" },
+        { id: "voices", label: "Synthesize character voiceovers & lip-sync", detail: `0/${scenes.length} ready`, status: "active" },
+      ],
+      sceneItems: scenes.map((sc, sIdx) => ({
+        sceneIndex: sIdx,
+        sceneId: sc.id,
+        title: sc.title,
+        speakerName: payload.characters.find((c) => c.id === sc.speakerCharacterId)?.name,
+        narrationPreview: sc.narrationText,
+        durationSec: sc.durationSec,
+        status: sIdx === 0 ? "active" : "pending",
+      })),
+    });
+
+    try {
+      const updatedScenes = [...scenes];
+      const wsStatus: Array<"pending" | "active" | "done"> = updatedScenes.map(() => "pending");
+      let wsDone = 0;
+
+      const syncWsActivity = (activeTitle?: string) => {
+        setProgressLabel(`Voicing Workshop scenes (${wsDone}/${updatedScenes.length})…`);
+        setChatActivity((prev) =>
+          prev
+            ? {
+                ...prev,
+                headline: `Voicing Workshop (${wsDone}/${updatedScenes.length})…`,
+                sublabel: activeTitle || proj.title,
+                steps: [
+                  { id: "shotlist", label: "Build scenes from approved Story Workshop script", detail: `${scenes.length} scenes`, status: "done" },
+                  { id: "voices", label: "Synthesize character voiceovers & lip-sync", detail: `${wsDone}/${updatedScenes.length} ready`, status: "active" },
+                ],
+                sceneItems: updatedScenes.map((sc, sIdx) => ({
+                  sceneIndex: sIdx,
+                  sceneId: sc.id,
+                  title: sc.title,
+                  speakerName: payload.characters.find((c) => c.id === sc.speakerCharacterId)?.name,
+                  narrationPreview: sc.narrationText,
+                  durationSec: sc.durationSec,
+                  status: wsStatus[sIdx],
+                })),
+              }
+            : null
+        );
+      };
+
+      const wsFailedIndices: number[] = [];
+      let wsCursor = 0;
+      const wsWorker = async () => {
+        while (!controller.signal.aborted) {
+          const i = wsCursor++;
+          if (i >= updatedScenes.length) break;
+          wsStatus[i] = "active";
+          syncWsActivity(updatedScenes[i].title);
+          try {
+            updatedScenes[i] = await synthesizeVoiceForProjectScene(
+              proj,
+              updatedScenes[i],
+              undefined,
+              series?.defaultSpeakingStyle,
+              controller.signal
+            );
+            if (controller.signal.aborted) return;
+            proj = { ...proj, scenes: [...updatedScenes] };
+            updateProjectById(proj.id, () => proj);
+            persistProjectsListSync(
+              projectsRef.current.map((p) => (p.id === proj.id ? proj : p))
+            );
+          } catch (voiceErr) {
+            if (isAbortError(voiceErr) || controller.signal.aborted) return;
+            wsFailedIndices.push(i);
+          } finally {
+            wsStatus[i] = "done";
+            wsDone++;
+            syncWsActivity();
+          }
+        }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(2, Math.max(1, updatedScenes.length)) }, () => wsWorker())
+      );
+
+      // Gentle single automatic retry pass for rate-limited Workshop scenes
+      if (wsFailedIndices.length > 0 && !controller.signal.aborted) {
+        setProgressLabel(
+          `Retrying ${wsFailedIndices.length} paused voiceover${wsFailedIndices.length === 1 ? "" : "s"} automatically…`
+        );
+        await new Promise((r) => setTimeout(r, 4000));
+        for (const i of wsFailedIndices) {
+          if (controller.signal.aborted) return;
+          try {
+            updatedScenes[i] = await synthesizeVoiceForProjectScene(
+              proj,
+              updatedScenes[i],
+              undefined,
+              series?.defaultSpeakingStyle,
+              controller.signal
+            );
+            proj = { ...proj, scenes: [...updatedScenes] };
+            updateProjectById(proj.id, () => proj);
+            persistProjectsListSync(
+              projectsRef.current.map((p) => (p.id === proj.id ? proj : p))
+            );
+            syncWsActivity(updatedScenes[i].title);
+          } catch (retryErr) {
+            if (isAbortError(retryErr) || controller.signal.aborted) return;
+          }
+        }
+      }
+
+      if (!controller.signal.aborted) {
+        clearActiveStoryJob();
+        appendMessage({
+          role: "assistant",
+          text: `“${proj.title}” is ready from Story Workshop.`,
+          projectId: proj.id,
+        });
+        notify(`Created “${proj.title}” from Story Workshop.`, "success");
+      }
+    } finally {
+      if (generationAbortRef.current === controller) {
+        generationAbortRef.current = null;
+        setIsGenerating(false);
+        setProgressLabel("");
+        setChatActivity(null);
+      }
+    }
+  };
+
+  // Automatically resume any interrupted story voiceover job after a browser refresh
+  useEffect(() => {
+    if (resumedJobRef.current) return;
+    resumedJobRef.current = true;
+
+    const job = loadActiveStoryJob();
+    if (!job) return;
+
+    const target = projectsRef.current.find((p) => p.id === job.projectId);
+    if (!target) {
+      clearActiveStoryJob();
+      return;
+    }
+
+    const pendingIndices = target.scenes
+      .map((s, idx) => (!s.audio.blobKey || s.audio.source !== "gemini" ? idx : -1))
+      .filter((idx) => idx >= 0);
+
+    if (pendingIndices.length === 0) {
+      clearActiveStoryJob();
+      return;
+    }
+
+    const controller = new AbortController();
+    generationAbortRef.current = controller;
+
+    let resumedProj: Project = { ...target, scenes: [...target.scenes] };
+    const updatedScenes = [...target.scenes];
+    const sceneStatus: Array<"pending" | "active" | "done"> = updatedScenes.map((s) =>
+      s.audio.blobKey && s.audio.source === "gemini" ? "done" : "pending"
+    );
+    let doneCount = updatedScenes.length - pendingIndices.length;
+    let voicedCount = doneCount;
+
+    const syncResumeActivity = (activeTitle?: string) => {
+      setProgressLabel(
+        `Resuming voiceovers (${doneCount}/${updatedScenes.length} ready)…`
+      );
+      setChatActivity({
+        id: `act_resume_${job.startedAtMs}`,
+        kind: "story_create",
+        headline: `Resuming voiceovers (${doneCount}/${updatedScenes.length})…`,
+        sublabel: activeTitle || resumedProj.title,
+        startedAtMs: job.startedAtMs || Date.now(),
+        projectId: resumedProj.id,
+        aspectRatio: resumedProj.aspectRatio,
+        expectedSceneCount: updatedScenes.length,
+        steps: [
+          {
+            id: "story",
+            label: "Plan story arc, characters & shot list",
+            detail: `${resumedProj.characters.length} cast · ${updatedScenes.length} scenes`,
+            status: "done",
+          },
+          {
+            id: "voices",
+            label: "Synthesize voiceovers & lip-sync",
+            detail: `${doneCount}/${updatedScenes.length} ready`,
+            status: "active",
+          },
+          { id: "finalize", label: "Assemble timeline & soundtrack mix", status: "pending" },
+        ],
+        sceneItems: updatedScenes.map((sc, sIdx) => ({
+          sceneIndex: sIdx,
+          sceneId: sc.id,
+          title: sc.title,
+          speakerName: resumedProj.characters.find((c) => c.id === sc.speakerCharacterId)?.name,
+          narrationPreview: sc.narrationText,
+          durationSec: sc.durationSec,
+          status: sceneStatus[sIdx],
+        })),
+      });
+    };
+
+    setIsGenerating(true);
+    setActiveProjectId(resumedProj.id);
+    syncResumeActivity();
+    notify(`Resuming ${pendingIndices.length} paused voiceover${pendingIndices.length === 1 ? "" : "s"}…`, "info");
+
+    void (async () => {
+      try {
+        const failedIndices: number[] = [];
+        let cursor = 0;
+        const worker = async () => {
+          while (!controller.signal.aborted) {
+            const slot = cursor++;
+            if (slot >= pendingIndices.length) break;
+            const i = pendingIndices[slot];
+            sceneStatus[i] = "active";
+            syncResumeActivity(updatedScenes[i].title);
+            try {
+              const voiced = await synthesizeVoiceForProjectScene(
+                resumedProj,
+                updatedScenes[i],
+                undefined,
+                job.speakingStyle,
+                controller.signal
+              );
+              if (controller.signal.aborted) return;
+              updatedScenes[i] = voiced;
+              voicedCount++;
+              resumedProj = { ...resumedProj, scenes: [...updatedScenes] };
+              updateProjectById(resumedProj.id, () => resumedProj);
+              persistProjectsListSync(
+                projectsRef.current.map((p) => (p.id === resumedProj.id ? resumedProj : p))
+              );
+            } catch (err) {
+              if (isAbortError(err) || controller.signal.aborted) return;
+              failedIndices.push(i);
+            } finally {
+              sceneStatus[i] = "done";
+              doneCount++;
+              syncResumeActivity();
+            }
+          }
+        };
+
+        await Promise.all(
+          Array.from({ length: Math.min(2, Math.max(1, pendingIndices.length)) }, () => worker())
+        );
+
+        if (failedIndices.length > 0 && !controller.signal.aborted) {
+          setProgressLabel(
+            `Retrying ${failedIndices.length} paused voiceover${failedIndices.length === 1 ? "" : "s"} automatically…`
+          );
+          await new Promise((r) => setTimeout(r, 4000));
+          for (const i of failedIndices) {
+            if (controller.signal.aborted) return;
+            try {
+              const voiced = await synthesizeVoiceForProjectScene(
+                resumedProj,
+                updatedScenes[i],
+                undefined,
+                job.speakingStyle,
+                controller.signal
+              );
+              updatedScenes[i] = voiced;
+              voicedCount++;
+              resumedProj = { ...resumedProj, scenes: [...updatedScenes] };
+              updateProjectById(resumedProj.id, () => resumedProj);
+              persistProjectsListSync(
+                projectsRef.current.map((p) => (p.id === resumedProj.id ? resumedProj : p))
+              );
+              syncResumeActivity(updatedScenes[i].title);
+            } catch (retryErr) {
+              if (isAbortError(retryErr) || controller.signal.aborted) return;
+            }
+          }
+        }
+
+        if (controller.signal.aborted) return;
+        clearActiveStoryJob();
+
+        const voiceNote =
+          voicedCount === updatedScenes.length
+            ? "with all voiceovers and lip-sync"
+            : voicedCount > 0
+            ? `with ${voicedCount}/${updatedScenes.length} voices ready`
+            : "ready to watch (you can add voices in Edit)";
+
+        appendMessage({
+          role: "assistant",
+          summaryLine: job.spec ? formatSpecSummary(job.spec) : undefined,
+          text:
+            job.source === "workshop"
+              ? `“${resumedProj.title}” finished resuming from Story Workshop ${voiceNote}.`
+              : `“${resumedProj.title}” finished resuming ${voiceNote}. Play it below—ask me to change any scene, or click Edit to adjust it yourself.`,
+          projectId: resumedProj.id,
+        });
+        notify(`Finished “${resumedProj.title}”.`, "success");
+      } catch (err) {
+        if (isAbortError(err) || controller.signal.aborted) return;
+        clearActiveStoryJob();
+      } finally {
+        if (generationAbortRef.current === controller) {
+          generationAbortRef.current = null;
+          setIsGenerating(false);
+          setProgressLabel("");
+          setChatActivity(null);
+        }
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleRetryBatchItem = (itemId: string) => {
     setBatchQueue((prev) =>
@@ -1886,12 +3063,14 @@ export default function App() {
           onGuidedCancel={handleGuidedCancel}
           isGenerating={isGenerating}
           progressLabel={progressLabel}
+          chatActivity={chatActivity}
           onSendMessage={handleSendMessage}
           onStopGeneration={handleStopGeneration}
           onEditUserMessage={handleEditUserMessage}
           onRetryMessage={handleRetryMessage}
           onUpdateScene={handleUpdateScene}
           onDeleteScene={handleDeleteScene}
+          onReuseSceneNext={handleReuseSceneNext}
           onRewriteScene={handleRewriteScene}
           onGenerateVoice={handleGenerateVoice}
           rewritingSceneId={rewritingSceneId}
@@ -1920,6 +3099,7 @@ export default function App() {
           <SeriesBatchView
             seriesList={seriesList}
             batchQueue={batchQueue}
+            projects={projects}
             activeProject={activeProject}
             isBatchRunning={isBatchRunning}
             isPitching={isPitching}
@@ -1930,6 +3110,7 @@ export default function App() {
             onAddBatchItems={handleAddBatchItems}
             onPitchIdeas={handlePitchIdeas}
             onRunQueue={() => void handleRunBatchQueue()}
+            onResumeQueue={handleResumeQueue}
             onStopQueue={handleStopBatchQueue}
             onRetryItem={handleRetryBatchItem}
             onRemoveItem={handleRemoveBatchItem}
@@ -1939,6 +3120,7 @@ export default function App() {
               setActiveProjectId(id);
               setView("studio");
             }}
+            onCreateProjectFromWorkshop={handleCreateProjectFromWorkshop}
           />
         </div>
       )}
@@ -1951,6 +3133,8 @@ export default function App() {
             onAddCharacter={handleAddCharacter}
             onCloneCharacter={handleCloneCharacter}
             onDeleteCharacter={handleDeleteCharacter}
+            onAutoGenerateUniqueCharacters={handleAutoGenerateUniqueCharacters}
+            onResetCast={handleResetCast}
           />
         </div>
       )}

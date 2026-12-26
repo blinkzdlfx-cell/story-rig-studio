@@ -1,0 +1,538 @@
+STORY RIG STUDIO — Production Upgrade and Engineering Completion
+
+1. Your role
+
+You are the senior software engineer, animation systems engineer and
+technical director responsible for completing the existing Story Rig
+Studio project.
+
+You are working on an existing React, Vite, Express, Canvas and Gemini
+application.
+
+Your responsibility is to improve and complete the existing
+application—not rebuild it from scratch.
+
+The application already contains character rigs, a rendering system,
+audio functionality, story generation and video export components.
+Before changing anything, understand how these systems currently work
+and how they depend on one another.
+
+Do not assume that the repository structure, file paths or
+implementation match this specification. Inspect the actual repository
+and use its real structure.
+
+2. Product vision
+
+Story Rig Studio is intended to become a professional story-driven 2D
+animation production platform.
+
+Its initial purpose is to produce monetizable videos for YouTube, TikTok
+and other social platforms.
+
+The first content focus is:
+
+-   Money lessons and financial education.
+-   Human psychology and behavioural truths.
+-   Explainer videos.
+-   Everyday situations told through relatable stories.
+-   Educational and entertaining narratives.
+
+The videos must use recurring animated characters with consistent
+identities and appearances.
+
+This is not intended to be a basic stick-figure animation generator.
+
+Characters must be capable of physically acting out the narration and
+participating in believable stories.
+
+For example, if the narration describes someone losing money, the
+character should be able to interact with money, react emotionally, move
+through the environment and participate in the events being described.
+
+Characters must not simply stand in one position while their mouths
+move.
+
+The visual storytelling, animation, composition, sound and pacing must
+work together.
+
+Initial production targets:
+
+-   Standard episodes: 16:9, 1080p, approximately 3 minutes.
+-   Future episodes: 3–10 minutes.
+-   Shorts: 9:16.
+-   Consistent character design and visual identity across episodes.
+
+3. Non-negotiable engineering rules
+
+1.  Extend the existing application. Do not rewrite it unnecessarily.
+2.  Preserve working functionality.
+3.  Do not create duplicate renderers, audio engines or competing
+    timeline systems.
+4.  Preview and final export must use the same rendering and timing
+    logic.
+5.  The same project inputs and pinned rendering environment must
+    produce consistent audiovisual output.
+6.  The AI may only reference assets that actually exist in the
+    project’s approved asset library. It must never invent asset IDs or
+    silently substitute missing artwork.
+7.  Use commercially permitted assets, fonts, music and voices. Record
+    licences and sources in ASSETS_LICENSES.md.
+8.  Avoid paid infrastructure and services requiring a credit card.
+9.  Do not introduce unnecessary dependencies or services.
+10. Never silently hide an error, produce a placeholder scene or claim
+    an operation succeeded when it did not.
+11. Do not change unrelated features just to make the requested
+    implementation easier.
+12. Do not proceed to another phase without completing and reporting the
+    current phase.
+
+4. Required working procedure
+
+Before making changes:
+
+-   Inspect the repository structure.
+-   Read the relevant implementation files completely.
+-   Trace how the existing feature works from its UI through its API,
+    data structures, rendering and export.
+-   Identify existing functionality that must be preserved.
+-   Identify the actual cause of each problem.
+-   Report any assumptions or architectural conflicts before making a
+    risky change.
+
+For every phase:
+
+1.  Inspect.
+2.  Identify the problem.
+3.  Explain the intended solution briefly.
+4.  Implement the solution.
+5.  Run the available lint, type-check and build commands.
+6.  Run relevant automated tests.
+7.  Test the actual functionality wherever the environment permits.
+8.  Report completed work, test results, remaining limitations and any
+    manual steps required.
+
+Do not claim a feature works merely because the code compiles.
+
+If a test cannot be performed, state that explicitly.
+
+Complete one phase, report the result, and STOP. Wait for my approval
+before continuing.
+
+------------------------------------------------------------------------
+
+PHASE 1 — Fix and establish the video export foundation
+
+This is the first and only phase to implement now.
+
+Do not begin the voice-engine replacement, new character designs,
+animation overhaul or writing-system upgrade yet.
+
+A. Establish one rendering implementation
+
+Inspect the current rendering architecture, especially:
+
+-   lib/pipelineGenerator.ts
+-   lib/rigRenderer.ts
+-   The existing preview renderer.
+-   The current video export implementation.
+-   Any headless browser or FFmpeg scripts.
+
+Use the actual file paths found in the repository.
+
+The export pipeline must not contain a separate simplified renderer that
+produces different visuals from the application preview.
+
+Remove the duplicated crude renderer if it is confirmed to be
+responsible for the mismatch.
+
+Reuse the real rendering implementation for headless video rendering.
+
+If bundling is required, use a reliable bundling approach compatible
+with the existing project and its browser dependencies.
+
+Do not assume drawFrame can be bundled directly without checking its
+imports, dependencies and execution environment.
+
+The objective is:
+
+What I see in the application preview must be what appears in the
+exported video.
+
+B. Establish one authoritative timeline
+
+Inspect the existing scene-duration, audio-mixing and video-rendering
+logic.
+
+The current implementation reportedly introduces an additional
+0.18-second gap per scene in the audio mix without including the same
+gap in the video.
+
+Verify this against the actual code before changing it.
+
+Create one authoritative timeline based on actual scene durations and
+the real audio files.
+
+It must define:
+
+-   Scene start frame.
+-   Scene duration.
+-   Scene end frame.
+-   Voice start and end.
+-   Character animation timing.
+-   Caption timing.
+-   Music timing.
+-   Sound-effect timing.
+-   Transitions.
+-   Total project duration.
+
+Use a consistent frame rate and an explicit frame-rounding policy.
+
+Do not independently calculate scene positions in different parts of the
+application.
+
+The timeline must also work correctly when scenes or audio are retrieved
+from cache.
+
+Cached and newly generated scenes must use identical timing rules.
+
+No accumulated timing errors should occur as the number of scenes
+increases.
+
+C. Fix audio/video synchronization
+
+The final render must correctly synchronize:
+
+-   Narration.
+-   Character mouth animation.
+-   Captions.
+-   Music.
+-   Sound effects.
+-   Scene transitions.
+
+Audio must not gradually drift away from the visuals.
+
+The renderer must not introduce silent gaps that are absent from the
+authoritative timeline.
+
+Use the actual audio duration and sample information wherever necessary.
+
+Validate the final audio duration against the video duration.
+
+D. Make the export workflow real and reproducible
+
+Inspect the current workflow generation and export scripts.
+
+If required scripts or GitHub Actions workflows are currently generated
+only inside a ZIP file, move the necessary reusable scripts and workflow
+definitions into their proper locations in the repository.
+
+The application should export the project JSON as the portable project
+description.
+
+Rendering scripts and CI configuration should exist as real maintained
+repository files, not exist only as generated download content.
+
+Do not remove existing useful export functionality without replacing it.
+
+E. Correct cache invalidation
+
+Inspect the existing scene-cache and export-cache implementation.
+
+A scene hash must change whenever a dependency affecting its output
+changes, including:
+
+-   Audio content.
+-   Character or prop assets.
+-   Background assets.
+-   Scene configuration.
+-   Relevant rendering code or renderer version.
+-   Relevant rendering settings.
+
+Do not rely only on filenames or timestamps when content hashes are
+necessary.
+
+Ensure cached output cannot be incorrectly reused after a visual or
+audio dependency changes.
+
+F. Validate the exported video
+
+After implementation, test a real project export.
+
+Validate:
+
+-   The MP4 is successfully produced.
+-   The output is playable.
+-   Video dimensions and frame rate are correct.
+-   Audio is present and plays correctly.
+-   Audio and video have matching intended durations.
+-   Scene transitions occur at the correct positions.
+-   No scene is missing.
+-   No unexpected black frames appear.
+-   No missing assets or placeholder scenes appear.
+-   Preview and final output are visually consistent.
+
+Where possible, compare representative preview and export frames.
+
+If a full render cannot be run in the available environment, explain
+exactly what was tested and what remains unverified.
+
+G. Phase 1 acceptance criteria
+
+Phase 1 is complete only when:
+
+1.  The export uses the real rendering implementation.
+2.  Preview and export follow the same timeline.
+3.  The audio/video timing issue is fixed.
+4.  Cached and uncached scenes behave consistently.
+5.  Cache invalidation accounts for relevant dependencies.
+6.  Required workflow and rendering scripts exist as repository files.
+7.  A real export test succeeds, or any environmental limitation is
+    clearly documented.
+8.  Existing application functionality remains intact.
+9.  Lint, type-check and build checks pass where configured.
+
+When finished, provide:
+
+-   Files changed.
+-   Problems discovered.
+-   Root causes.
+-   Changes implemented.
+-   Tests actually performed.
+-   Test results.
+-   Anything not tested.
+-   Any required environment variables or secrets.
+-   Any remaining known issues.
+
+Then STOP and wait for my approval.
+
+------------------------------------------------------------------------
+
+FUTURE PHASES — DO NOT IMPLEMENT YET
+
+These phases describe the intended final product. They are included to
+help you avoid architectural decisions in Phase 1 that would make later
+development unnecessarily difficult.
+
+PHASE 2 — Voice production, lip sync and captions
+
+-   Default to a commercially suitable open-source voice engine such as
+    Kokoro, subject to verifying its licence, runtime and deployment
+    requirements.
+-   Run voice generation in a suitable free execution environment where
+    feasible.
+-   Keep Gemini TTS optional.
+-   Do not use Edge TTS as the default production voice engine.
+-   Give recurring characters permanent voice identities.
+-   Generate lip-sync data from the actual audio using Rhubarb Lip Sync
+    or an appropriate equivalent.
+-   Use real word-level timestamps for captions where available.
+-   Fail clearly when required audio generation or processing fails.
+-   Never silently produce a silent or placeholder scene.
+
+PHASE 3 — Professional character and asset library
+
+Build a consistent reusable character system.
+
+Each character should have a structured asset directory containing its
+character definition and replaceable artwork.
+
+Character definitions should include:
+
+-   Name and personality.
+-   Narrative role.
+-   Permanent voice identity.
+-   Colour palette.
+-   Body proportions.
+-   Part definitions.
+-   Pivot points and rig configuration.
+
+The artwork should support separately controlled components:
+
+-   Head.
+-   Hair.
+-   Eyes.
+-   Eyebrows.
+-   Mouth shapes.
+-   Torso.
+-   Upper and lower arms.
+-   Hands.
+-   Upper and lower legs.
+
+Support front and three-quarter views, proper elbow and knee
+articulation, and replaceable artwork.
+
+Begin with five recurring characters in one consistent visual style.
+
+Provide additional outfits for supporting characters.
+
+Create a Cast screen where I can inspect the characters, their poses and
+expressions together.
+
+Stop for my art approval before proceeding beyond this stage.
+
+Create reusable backgrounds with multiple depth layers, including:
+
+-   Home.
+-   Office.
+-   Market.
+-   Bank.
+-   Street.
+-   Classroom.
+
+Create a reusable explainer visual library, including:
+
+-   Coin jar.
+-   Wallet.
+-   Price tag.
+-   Bar and line charts.
+-   Balance scale.
+-   Brain.
+-   Thought bubble.
+-   Before-and-after split.
+-   Large numbers.
+-   Checklists.
+
+PHASE 4 — Story acting and cinematic animation
+
+This is a central part of the product.
+
+Replace the idea of a scene being just a character with a static pose
+with a system of timed actions and story beats.
+
+Each scene should contain timed beats connected to narration and
+dialogue.
+
+A beat should define:
+
+-   What happens.
+-   Which character performs the action.
+-   The character’s expression and emotional intention.
+-   The character’s position and movement.
+-   Which object or environment element is involved.
+-   The camera shot.
+-   The visual emphasis.
+-   The timing relative to spoken words.
+
+Support meaningful physical actions such as:
+
+-   Walking.
+-   Running.
+-   Sitting.
+-   Standing up.
+-   Turning.
+-   Looking at something.
+-   Picking up objects.
+-   Holding objects.
+-   Opening and closing things.
+-   Handing objects to another character.
+-   Pointing.
+-   Reacting.
+-   Thinking.
+-   Showing surprise, fear, sadness or excitement.
+-   Interacting with other characters.
+
+Support smooth movement, anticipation, follow-through, idle motion,
+blinking, eye direction and listener reactions.
+
+Characters should maintain spatial continuity between shots and scenes.
+
+Use appropriate animation techniques such as skeletal animation, inverse
+kinematics, interpolation and secondary motion where they fit the
+existing architecture.
+
+Support cinematic shots:
+
+-   Wide.
+-   Medium.
+-   Close-up.
+-   Over-the-shoulder.
+-   Insert.
+
+Use parallax between background layers.
+
+Avoid holding an unchanging shot for too long.
+
+Use match cuts, simple transitions and music ducking under speech.
+
+The objective is believable story-driven 2D animation, not repetitive
+loops.
+
+PHASE 5 — Professional story development system
+
+Create a series bible and episode history.
+
+The series bible should define:
+
+-   Audience.
+-   Tone.
+-   Visual style.
+-   Recurring characters.
+-   Character personalities.
+-   Storytelling rules.
+-   Voice identities.
+
+The history should record previous topics, hooks, examples and episode
+concepts to reduce repetition.
+
+Create a structured workflow:
+
+Topic pitches → Outline → Script → Critic review → Shot list → Approval
+→ Production.
+
+Every AI stage should return validated structured JSON.
+
+Every episode should have:
+
+-   A strong opening hook within the first five seconds.
+-   One clear central idea.
+-   A concrete relatable story.
+-   Meaningful character interactions.
+-   A practical takeaway.
+
+A three-minute episode should generally contain approximately 400–450
+spoken words.
+
+Support up to 40 scenes where appropriate.
+
+Identify factual and psychological claims and provide supporting sources
+or explanations for human verification.
+
+Avoid presenting characters as licensed experts or promising financial
+results.
+
+Do not produce a final-quality render until I approve the script.
+
+PHASE 6 — Performance, resources and publishing
+
+-   Cache reusable audio and scene outputs by dependency-aware hashes.
+-   Re-render only changed content.
+-   Support resuming interrupted production from the last completed
+    step.
+-   Handle rate limits with appropriate retries and backoff.
+-   Monitor storage use and make artifact retention configurable.
+-   Target a three-day artifact retention period where the hosting
+    environment permits.
+-   Export 1080p MP4.
+-   Generate thumbnails.
+-   Prepare titles and descriptions.
+-   Suggest useful Shorts cuts from long-form episodes.
+-   Allow me to upload videos manually.
+
+------------------------------------------------------------------------
+
+FINAL PRODUCT STANDARD
+
+Story Rig Studio must become a dependable production tool capable of
+creating coherent, professional, story-driven animated videos.
+
+A finished episode should not feel like a slideshow, a sequence of
+static drawings or a collection of repetitive character loops.
+
+The characters must tell the story through their physical actions,
+expressions, interactions and movement.
+
+The narration, animation, sound, camera and visual explanations must
+feel like parts of one directed production.
+
+For now, implement Phase 1 only. Do not start Phase 2 or any future
+phase.

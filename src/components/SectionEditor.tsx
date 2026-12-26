@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Loader2, Mic, Wand2, Trash2, Check, AlertCircle, ChevronDown } from "lucide-react";
+import { Loader2, Mic, Wand2, Trash2, Check, AlertCircle, ChevronDown, Repeat } from "lucide-react";
 import type {
   BackgroundPreset,
   CharacterEmotion,
@@ -9,13 +9,17 @@ import type {
   Scene,
   ShotType,
   TimeOfDay,
+  ViewAngle,
 } from "../types";
+import { APPROVED_BACKGROUND_PRESETS } from "../lib/characterLibrary";
+import { ShimmerText, ShimmerWaveBars, SkeletonLines } from "./ShimmerActivity";
 
 interface SectionEditorProps {
   project: Project;
   scene: Scene | null;
   onUpdateScene: (sceneId: string, updater: (scene: Scene) => Scene) => void;
   onDeleteScene: (sceneId: string) => void;
+  onReuseSceneNext?: (sceneId: string) => void;
   onRewriteScene: (sceneId: string, instruction: string) => Promise<void>;
   onGenerateVoice: (sceneId: string) => Promise<void>;
   rewritingSceneId: string | null;
@@ -39,23 +43,23 @@ const EMOTIONS: { value: CharacterEmotion; label: string }[] = [
   { value: "angry", label: "Upset" },
   { value: "focused", label: "Focused" },
 ];
-const BACKGROUNDS: { value: BackgroundPreset; label: string }[] = [
-  { value: "bakery_interior", label: "Bakery" },
-  { value: "city_street", label: "City Street" },
-  { value: "rainy_alley", label: "Rainy Alley" },
-  { value: "rooftop_skyline", label: "Rooftop" },
-  { value: "forest_clearing", label: "Forest" },
-  { value: "meadow_hills", label: "Meadow" },
-  { value: "cozy_room", label: "Cozy Room" },
-  { value: "library_hall", label: "Library" },
-];
+const BACKGROUNDS: { value: BackgroundPreset; label: string }[] = APPROVED_BACKGROUND_PRESETS.map(
+  (b) => ({ value: b.id, label: b.label })
+);
 const TIMES: { value: TimeOfDay; label: string }[] = [
   { value: "morning", label: "Morning" },
   { value: "day", label: "Daytime" },
   { value: "sunset", label: "Sunset" },
   { value: "night", label: "Night" },
 ];
-const SHOTS: ShotType[] = ["wide", "medium", "closeup", "two-shot"];
+const SHOTS: ShotType[] = [
+  "wide",
+  "medium",
+  "closeup",
+  "two-shot",
+  "over_the_shoulder",
+  "insert",
+];
 const PANS: PanDirection[] = ["none", "left", "right", "in", "out"];
 
 export const SectionEditor: React.FC<SectionEditorProps> = ({
@@ -63,6 +67,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
   scene,
   onUpdateScene,
   onDeleteScene,
+  onReuseSceneNext,
   onRewriteScene,
   onGenerateVoice,
   rewritingSceneId,
@@ -99,16 +104,29 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
           </h2>
           <p className="text-xs text-[#94A3B8] truncate max-w-[210px]">{scene.title}</p>
         </div>
-        {project.scenes.length > 1 && (
-          <button
-            type="button"
-            onClick={() => onDeleteScene(scene.id)}
-            title="Delete scene"
-            className="p-1.5 text-[#94A3B8] hover:text-[#EF4444] rounded transition-colors cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        )}
+        <div className="flex items-center gap-1">
+          {onReuseSceneNext && (
+            <button
+              type="button"
+              onClick={() => onReuseSceneNext(scene.id)}
+              title="Reuse this exact set, props, and cast in a new follow-up scene"
+              className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#CBD5E1] hover:text-[#F8FAFC] bg-[#0B0F17] hover:bg-[#1F2937] border border-[#1F2937] rounded-md transition-colors cursor-pointer"
+            >
+              <Repeat className="w-3 h-3" />
+              Reuse Scene Next
+            </button>
+          )}
+          {project.scenes.length > 1 && (
+            <button
+              type="button"
+              onClick={() => onDeleteScene(scene.id)}
+              title="Delete scene"
+              className="p-1.5 text-[#94A3B8] hover:text-[#EF4444] rounded transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Simple Natural-Language Change Box */}
@@ -126,12 +144,16 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
         <button
           type="submit"
           disabled={!instruction.trim() || isRewriting}
-          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#F59E0B] hover:bg-[#FBBF24] disabled:opacity-40 text-[#0B0F17] transition-colors cursor-pointer"
+          className={`w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+            isRewriting
+              ? "bg-[#161F31] border border-[#F59E0B]/45 text-[#F8FAFC]"
+              : "bg-[#F59E0B] hover:bg-[#FBBF24] disabled:opacity-40 text-[#0B0F17]"
+          }`}
         >
           {isRewriting ? (
             <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Updating scene…
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F59E0B]" />
+              <ShimmerText className="text-xs">Updating scene…</ShimmerText>
             </>
           ) : (
             <>
@@ -140,6 +162,14 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
             </>
           )}
         </button>
+        {isRewriting && (
+          <div className="pt-1 space-y-1.5">
+            <ShimmerText subtle className="text-[11px]">
+              Rewriting dialogue, camera &amp; action beats…
+            </ShimmerText>
+            <SkeletonLines lines={2} compact />
+          </div>
+        )}
       </form>
 
       {/* Spoken Line & Voice */}
@@ -198,12 +228,16 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
           type="button"
           onClick={() => onGenerateVoice(scene.id)}
           disabled={isSynthesizing}
-          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[#161F31] hover:bg-[#1F2937] border border-[#334155] text-[#F8FAFC] transition-colors disabled:opacity-40 cursor-pointer"
+          className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+            isSynthesizing
+              ? "bg-[#161F31] border-[#334155]"
+              : "bg-[#161F31] hover:bg-[#1F2937] border-[#334155] text-[#F8FAFC] disabled:opacity-40"
+          }`}
         >
           {isSynthesizing ? (
             <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F59E0B]" />
-              Creating voice…
+              <ShimmerWaveBars bars={4} />
+              <ShimmerText className="text-xs">Creating voiceover…</ShimmerText>
             </>
           ) : scene.audio.blobKey ? (
             <>
@@ -230,7 +264,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
       <div className="px-5 py-4 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-semibold text-[#F8FAFC]">Acting</h3>
-          {scene.activeCharacters.length < Math.min(3, project.characters.length) && (
+          {scene.activeCharacters.length < Math.min(6, project.characters.length) && (
             <button
               type="button"
               onClick={() => {
@@ -281,7 +315,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
                     </button>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-1.5">
                   <select
                     value={placement.pose}
                     onChange={(e) =>
@@ -292,7 +326,7 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
                         ),
                       }))
                     }
-                    className="rounded-lg bg-[#0B0F17] border border-[#1F2937] px-2.5 py-1.5 text-xs text-[#F8FAFC]"
+                    className="rounded-lg bg-[#0B0F17] border border-[#1F2937] px-2 py-1.5 text-xs text-[#F8FAFC]"
                   >
                     {POSES.map((p) => (
                       <option key={p.value} value={p.value}>
@@ -310,13 +344,28 @@ export const SectionEditor: React.FC<SectionEditorProps> = ({
                         ),
                       }))
                     }
-                    className="rounded-lg bg-[#0B0F17] border border-[#1F2937] px-2.5 py-1.5 text-xs text-[#F8FAFC]"
+                    className="rounded-lg bg-[#0B0F17] border border-[#1F2937] px-2 py-1.5 text-xs text-[#F8FAFC]"
                   >
                     {EMOTIONS.map((em) => (
                       <option key={em.value} value={em.value}>
                         {em.label}
                       </option>
                     ))}
+                  </select>
+                  <select
+                    value={placement.viewAngle ?? ch.rig.defaultView ?? "three_quarter"}
+                    onChange={(e) =>
+                      onUpdateScene(scene.id, (s) => ({
+                        ...s,
+                        activeCharacters: s.activeCharacters.map((a, i) =>
+                          i === idx ? { ...a, viewAngle: e.target.value as ViewAngle } : a
+                        ),
+                      }))
+                    }
+                    className="rounded-lg bg-[#0B0F17] border border-[#1F2937] px-2 py-1.5 text-xs text-[#F8FAFC]"
+                  >
+                    <option value="three_quarter">3/4</option>
+                    <option value="front">Front</option>
                   </select>
                 </div>
               </div>

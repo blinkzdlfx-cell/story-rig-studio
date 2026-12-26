@@ -1,4 +1,15 @@
-import type { AspectRatio, Character, Project, Scene, VisemeCue, VisemeShape } from "../types";
+import type {
+  AspectRatio,
+  Character,
+  Project,
+  Scene,
+  VisemeCue,
+  VisemeShape,
+  WordTimestamp,
+} from "../types";
+import { RENDERER_VERSION, buildProjectTimeline } from "./timeline";
+
+export { RENDERER_VERSION };
 
 /**
  * Generates deterministic Rhubarb-compatible mouth visemes straight from text
@@ -51,7 +62,6 @@ export function generateTextVisemes(text: string, durationSec: number): VisemeCu
         units.push({ shape: "B", weight: 0.9 });
       }
     }
-    // Brief word separation
     units.push({ shape: "X", weight: 0.6 });
   }
 
@@ -91,6 +101,46 @@ export function generateTextVisemes(text: string, durationSec: number): VisemeCu
   return cues;
 }
 
+/**
+ * Computes word timestamps aligned proportionally against active audio speech regions
+ * or clean natural cadence when waveforms aren't yet synthesized.
+ */
+export function alignWordsToVisemes(
+  text: string,
+  durationSec: number,
+  visemes: VisemeCue[]
+): WordTimestamp[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+
+  const speechWindows = visemes.filter((v) => v.mouthShape !== "X" && v.endSec > v.startSec);
+  const speechStart = speechWindows.length > 0 ? speechWindows[0].startSec : 0.08;
+  const speechEnd =
+    speechWindows.length > 0
+      ? Math.max(speechStart + 0.35, speechWindows[speechWindows.length - 1].endSec)
+      : Math.max(0.45, durationSec - 0.15);
+
+  const weights = words.map((w) => {
+    const letters = w.replace(/[^a-zA-Z0-9]/g, "").length;
+    const pause = /[.!?]$/.test(w) ? 2.8 : /[,;:—-]$/.test(w) ? 1.4 : 0;
+    return Math.max(1.8, letters + 1.2 + pause);
+  });
+  const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
+  const span = Math.max(0.4, speechEnd - speechStart);
+
+  let cursor = speechStart;
+  return words.map((word, idx) => {
+    const seg = (weights[idx] / totalWeight) * span;
+    const item: WordTimestamp = {
+      word,
+      startSec: Number(cursor.toFixed(3)),
+      endSec: Number((cursor + seg).toFixed(3)),
+    };
+    cursor += seg;
+    return item;
+  });
+}
+
 export function getActiveViseme(cues: VisemeCue[], localTimeSec: number): VisemeShape {
   if (!cues || cues.length === 0) return "X";
   for (let i = 0; i < cues.length; i++) {
@@ -111,38 +161,163 @@ export function fnv1aHash(input: string): string {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
+export interface SceneHashOptions {
+  fps?: 24 | 30;
+  sceneIndex?: number;
+  totalScenes?: number;
+  ttsEngine?: string;
+  geminiTtsModel?: string;
+  showCaptions?: boolean;
+}
+
+export function computeAudioHash(
+  scene: Pick<Scene, "narrationText" | "speakerCharacterId" | "voiceStyle">,
+  characters: Character[],
+  ttsEngine = "kokoro",
+  geminiTtsModel = ""
+): string {
+  const speaker = characters.find((c) => c.id === scene.speakerCharacterId);
+  const payload = JSON.stringify({
+    narrationText: scene.narrationText,
+    speakerVoice: speaker
+      ? `${speaker.voiceName}:${speaker.kokoroVoiceId || "af_heart"}:${speaker.speakingRate ?? 1}:${speaker.edgeVoiceId}:${speaker.pitchOffset}`
+      : "",
+    voiceStyle: scene.voiceStyle || "",
+    ttsEngine,
+    geminiTtsModel: ttsEngine === "gemini" ? geminiTtsModel : "",
+  });
+  return fnv1aHash(payload);
+}
+
 export function computeSceneHash(
   scene: Pick<
     Scene,
+    | "order"
+    | "title"
     | "narrationText"
     | "speakerCharacterId"
     | "voiceStyle"
+    | "sfxCue"
+    | "transition"
     | "activeCharacters"
+    | "beats"
+    | "explainerVisuals"
+    | "customProps"
+    | "reuseSceneFromOrder"
     | "background"
     | "camera"
     | "durationSec"
+    | "audio"
   >,
   characters: Character[],
-  aspectRatio: AspectRatio
+  aspectRatio: AspectRatio,
+  options: SceneHashOptions = {}
 ): string {
   const speaker = characters.find((c) => c.id === scene.speakerCharacterId);
   const castSignatures = scene.activeCharacters.map((placement) => {
     const ch = characters.find((c) => c.id === placement.characterId);
-    return { placement, rig: ch?.rig };
+    return {
+      placement,
+      name: ch?.name || "",
+      role: ch?.role || "",
+      gender: ch?.gender || "",
+      ageGroup: ch?.ageGroup || "",
+      rig: ch?.rig,
+    };
   });
 
+  const sceneIndex = options.sceneIndex ?? scene.order ?? 0;
+  const totalScenes = options.totalScenes ?? Math.max(sceneIndex + 1, 1);
+  const isLastScene = sceneIndex === totalScenes - 1;
+  const visemeDigest = fnv1aHash(JSON.stringify(scene.audio?.visemeTimeline || []));
+  const wordsDigest = fnv1aHash(JSON.stringify(scene.audio?.wordTimestamps || []));
+
   const payload = JSON.stringify({
+    rendererVersion: RENDERER_VERSION,
     aspectRatio,
+    fps: options.fps === 30 ? 30 : 24,
+    sceneIndex,
+    isLastScene,
+    title: scene.title,
     narrationText: scene.narrationText,
-    speakerVoice: speaker ? `${speaker.voiceName}:${speaker.edgeVoiceId}:${speaker.pitchOffset}` : "",
+    speakerVoice: speaker
+      ? `${speaker.voiceName}:${speaker.kokoroVoiceId || "af_heart"}:${speaker.speakingRate ?? 1}:${speaker.edgeVoiceId}:${speaker.pitchOffset}`
+      : "",
     voiceStyle: scene.voiceStyle || "",
-    durationSec: Number(scene.durationSec.toFixed(2)),
+    ttsEngine: options.ttsEngine || "",
+    geminiTtsModel: options.ttsEngine === "gemini" ? options.geminiTtsModel || "" : "",
+    durationSec: Number(scene.durationSec.toFixed(3)),
+    audioDigest: {
+      source: scene.audio?.source || "preview",
+      durationSec: Number((scene.audio?.durationSec || 0).toFixed(3)),
+      byteSize: scene.audio?.byteSize || 0,
+      visemeDigest,
+      wordsDigest,
+    },
     castSignatures,
+    beats: scene.beats || [],
+    explainerVisuals: scene.explainerVisuals || [],
+    customProps: scene.customProps || [],
+    reuseSceneFromOrder: scene.reuseSceneFromOrder ?? null,
     background: scene.background,
     camera: scene.camera,
+    sfxCue: scene.sfxCue || "",
+    transition: scene.transition || "",
+    showCaptions: options.showCaptions !== false,
   });
 
   return fnv1aHash(payload);
+}
+
+export function refreshSceneHashes(
+  scene: Scene,
+  project: Pick<Project, "characters" | "aspectRatio" | "fps" | "ttsEngine" | "geminiTtsModel" | "scenes">,
+  sceneIndex?: number
+): Scene {
+  const totalScenes = Math.max(project.scenes.length, 1);
+  const idx = sceneIndex ?? Math.max(0, project.scenes.findIndex((s) => s.id === scene.id));
+  return {
+    ...scene,
+    audioHash: computeAudioHash(
+      scene,
+      project.characters,
+      project.ttsEngine,
+      project.geminiTtsModel
+    ),
+    contentHash: computeSceneHash(scene, project.characters, project.aspectRatio, {
+      fps: project.fps,
+      sceneIndex: idx,
+      totalScenes,
+      ttsEngine: project.ttsEngine,
+      geminiTtsModel: project.geminiTtsModel,
+    }),
+  };
+}
+
+export function refreshProjectHashes<
+  T extends Pick<Project, "characters" | "aspectRatio" | "fps" | "ttsEngine" | "geminiTtsModel" | "scenes">
+>(project: T): T {
+  const totalScenes = Math.max(project.scenes.length, 1);
+  return {
+    ...project,
+    scenes: project.scenes.map((scene, idx) => ({
+      ...scene,
+      order: idx,
+      audioHash: computeAudioHash(
+        scene,
+        project.characters,
+        project.ttsEngine,
+        project.geminiTtsModel
+      ),
+      contentHash: computeSceneHash(scene, project.characters, project.aspectRatio, {
+        fps: project.fps,
+        sceneIndex: idx,
+        totalScenes,
+        ttsEngine: project.ttsEngine,
+        geminiTtsModel: project.geminiTtsModel,
+      }),
+    })),
+  };
 }
 
 /** Estimates rendered H.264 1080p MP4 size (bytes) for 2D vector animation (~1.4 Mbps avg). */
@@ -152,17 +327,19 @@ export function estimateSceneMp4Bytes(durationSec: number, aspectRatio: AspectRa
   return Math.round(((bitrateBps * fpsFactor) / 8) * Math.max(1, durationSec));
 }
 
-export function estimateProjectMp4Bytes(project: Pick<Project, "scenes" | "aspectRatio" | "fps">): number {
-  const sum = project.scenes.reduce(
-    (acc, s) => acc + estimateSceneMp4Bytes(s.durationSec, project.aspectRatio, project.fps),
+export function estimateProjectMp4Bytes(
+  project: Pick<Project, "scenes" | "aspectRatio" | "fps" | "characters">
+): number {
+  const timeline = buildProjectTimeline(project);
+  const sum = timeline.scenes.reduce(
+    (acc, entry) => acc + estimateSceneMp4Bytes(entry.durationSec, project.aspectRatio, timeline.fps),
     0
   );
-  // Add small container + audio stream overhead (~6%)
   return Math.round(sum * 1.06);
 }
 
-export function getProjectTotalDuration(project: Pick<Project, "scenes">): number {
-  return project.scenes.reduce((acc, s) => acc + Math.max(0.5, s.durationSec), 0);
+export function getProjectTotalDuration(project: Pick<Project, "scenes" | "fps" | "characters">): number {
+  return buildProjectTimeline(project).totalDurationSec;
 }
 
 export function formatBytes(bytes: number): string {
@@ -183,6 +360,5 @@ export function formatTime(seconds: number): string {
 
 export function estimateSpeechDuration(text: string): number {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
-  // ~2.45 words/sec natural storytelling cadence + brief lead-in/out pad
-  return Number(Math.max(3.5, Math.min(18, words / 2.45 + 1.0)).toFixed(1));
+  return Number(Math.max(3.5, Math.min(25, words / 2.45 + 1.0)).toFixed(1));
 }

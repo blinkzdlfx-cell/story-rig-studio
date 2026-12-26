@@ -1,4 +1,5 @@
-import type { VisemeCue, VisemeShape } from "../types";
+import type { VisemeCue, VisemeShape, WordTimestamp } from "../types";
+import { alignWordsToVisemes } from "./lipsync";
 
 const DB_NAME = "storyrig_audio_db";
 const STORE_NAME = "clips";
@@ -73,11 +74,12 @@ export function base64ToBlob(base64: string, mimeType = "audio/wav"): Blob {
 
 /**
  * Decodes real audio data and analyzes frame-level RMS amplitude + zero-crossing rate
- * to produce Rhubarb-compatible viseme cues aligned to the actual voiceover timing.
+ * to produce Rhubarb-compatible viseme cues and speech-aligned word timestamps.
  */
 export async function extractVisemesFromBlob(
-  blob: Blob
-): Promise<{ durationSec: number; visemes: VisemeCue[] }> {
+  blob: Blob,
+  narrationText = ""
+): Promise<{ durationSec: number; visemes: VisemeCue[]; wordTimestamps: WordTimestamp[] }> {
   const arrayBuffer = await blob.arrayBuffer();
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new AudioCtx();
@@ -122,17 +124,17 @@ export async function extractVisemesFromBlob(
       let next: VisemeShape;
 
       if (norm < 0.08) {
-        next = "X"; // Silence
+        next = "X";
       } else if (norm < 0.19) {
-        next = "A"; // Closed lips / soft consonant
+        next = "A";
       } else if (norm < 0.34) {
-        next = zcr > 0.16 ? "B" : "G"; // Sibilant/teeth vs soft F/V
+        next = zcr > 0.16 ? "B" : "G";
       } else if (norm < 0.54) {
-        next = zcr > 0.12 ? "C" : "E"; // Open E vs rounded O
+        next = zcr > 0.12 ? "C" : "E";
       } else if (norm < 0.72) {
-        next = zcr > 0.09 ? "H" : "F"; // L/liquid vs puckered OO
+        next = zcr > 0.09 ? "H" : "F";
       } else {
-        next = "D"; // Wide open AH
+        next = "D";
       }
 
       const t = f * frameSec;
@@ -157,7 +159,11 @@ export async function extractVisemesFromBlob(
       });
     }
 
-    return { durationSec: Number(durationSec.toFixed(2)), visemes };
+    const wordTimestamps = narrationText.trim()
+      ? alignWordsToVisemes(narrationText, durationSec, visemes)
+      : [];
+
+    return { durationSec: Number(durationSec.toFixed(2)), visemes, wordTimestamps };
   } finally {
     await ctx.close().catch(() => undefined);
   }
