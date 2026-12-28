@@ -1,15 +1,5 @@
-import "dotenv/config";
 import express from "express";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === "production";
 
 // Shared Gemini client for text/script/scene JSON generation
 const ai = new GoogleGenAI({
@@ -2068,12 +2058,3 @@ async function startServer() {
 }
 
 export { app };
-
-// In Cloudflare Workers the Express app is mounted by src/worker.ts through
-// httpServerHandler; only local/Node deployments start their own listener here.
-if (process.env.CLOUDFLARE_WORKER !== "true") {
-  startServer().catch((err) => {
-    console.error("Failed to start server:", err);
-    process.exit(1);
-  });
-}
