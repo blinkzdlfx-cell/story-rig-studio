@@ -1134,7 +1134,50 @@ function ensureApiKey(res: express.Response): boolean {
 }
 
 const app = express();
-app.use(express.json({ limit: "4mb" }));
+// Cloudflare's Node HTTP adapter supplies a streaming IncomingMessage. Parse JSON
+// directly instead of loading body-parser/raw-body, whose stream polyfill is not
+// compatible with the Workers runtime bundle.
+app.use((req, res, next) => {
+  if (!["POST", "PUT", "PATCH"].includes(req.method)) {
+    req.body = {};
+    next();
+    return;
+  }
+
+  const contentType = String(req.headers["content-type"] || "").toLowerCase();
+  if (!contentType.includes("application/json")) {
+    req.body = {};
+    next();
+    return;
+  }
+
+  let body = "";
+  let tooLarge = false;
+  req.setEncoding("utf8");
+  req.on("data", (chunk: string) => {
+    if (tooLarge) return;
+    body += chunk;
+    if (body.length > 4 * 1024 * 1024) {
+      tooLarge = true;
+      res.status(413).json({ error: "Request body exceeds the 4 MB limit." });
+    }
+  });
+  req.on("end", () => {
+    if (tooLarge) return;
+    if (!body.trim()) {
+      req.body = {};
+      next();
+      return;
+    }
+    try {
+      req.body = JSON.parse(body);
+      next();
+    } catch {
+      res.status(400).json({ error: "Request body must contain valid JSON." });
+    }
+  });
+  req.on("error", next);
+});
 
 app.post("/api/story", async (req, res) => {
   if (!ensureApiKey(res)) return;
