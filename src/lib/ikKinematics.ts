@@ -1,4 +1,5 @@
 import type { CharacterPose, ViewAngle } from "../types";
+import { getGaitFrame } from "./actingMotion";
 
 export interface Point2D {
   x: number;
@@ -247,10 +248,18 @@ export function computeArmTargets(
         frontBend: 1,
       };
     case "walk": {
-      const swing = Math.sin(t * 7.5);
+      const gait = getGaitFrame(t, beatAction === "run" ? "run" : "walk");
+      const swing = gait.armSwing;
+      const amplitude = beatAction === "run" ? 29 : 22;
       return {
-        backHandTarget: { x: backAnchorX + swing * 22 * s, y: shoulderY + 52 * s - Math.abs(swing) * 6 * s },
-        frontHandTarget: { x: frontAnchorX - swing * 22 * s, y: shoulderY + 52 * s - Math.abs(swing) * 6 * s },
+        backHandTarget: {
+          x: backAnchorX + swing * amplitude * s,
+          y: shoulderY + 52 * s - Math.abs(swing) * 7 * s,
+        },
+        frontHandTarget: {
+          x: frontAnchorX - swing * amplitude * s,
+          y: shoulderY + 52 * s - Math.abs(swing) * 7 * s,
+        },
         backBend: 1,
         frontBend: 1,
       };
