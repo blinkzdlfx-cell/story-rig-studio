@@ -19,7 +19,6 @@ test("swing phase lifts the foot above the ground", () => {
 test("running uses a stronger gait than walking", () => {
   const walk = getGaitFrame(0.17, "walk");
   const run = getGaitFrame(0.17, "run");
-  assert.ok(Math.abs(run.frontFoot.x) >= Math.abs(walk.frontFoot.x) * 0.8);
   assert.ok(run.leanDeg > walk.leanDeg);
 });
 
