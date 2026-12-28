@@ -1,15 +1,5 @@
-import "dotenv/config";
 import express from "express";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === "production";
 
 // Shared Gemini client for text/script/scene JSON generation
 const ai = new GoogleGenAI({
@@ -507,7 +497,7 @@ const SCENE_ITEM_SCHEMA = {
     beats: {
       type: "array",
       description:
-        "1-4 word-locked physical choreography beats matching narrationText (actions: walk, run, sit, stand_up, turn, look_at, pick_up, hold_object, open_close, hand_over, point, react, think, surprise, fear, sadness, excitement, interact).",
+        "3-5 non-overlapping word-locked physical choreography beats matching narrationText (actions: walk, run, sit, stand_up, turn, look_at, pick_up, hold_object, open_close, hand_over, point, react, think, surprise, fear, sadness, excitement, interact). Each beat must describe a visible change in body, hands, gaze, position, or prop.",
       items: {
         type: "object",
         properties: {
@@ -1136,7 +1126,7 @@ function extractApiError(
 function ensureApiKey(res: express.Response): boolean {
   if (!process.env.GEMINI_API_KEY) {
     res.status(503).json({
-      error: "GEMINI_API_KEY is not configured. Please add it in Settings > Secrets.",
+      error: "GEMINI_API_KEY is not configured. Add it as a Cloudflare Worker secret named GEMINI_API_KEY, then retry.",
     });
     return false;
   }
@@ -1144,7 +1134,50 @@ function ensureApiKey(res: express.Response): boolean {
 }
 
 const app = express();
-app.use(express.json({ limit: "4mb" }));
+// Cloudflare's Node HTTP adapter supplies a streaming IncomingMessage. Parse JSON
+// directly instead of loading body-parser/raw-body, whose stream polyfill is not
+// compatible with the Workers runtime bundle.
+app.use((req, res, next) => {
+  if (!["POST", "PUT", "PATCH"].includes(req.method)) {
+    req.body = {};
+    next();
+    return;
+  }
+
+  const contentType = String(req.headers["content-type"] || "").toLowerCase();
+  if (!contentType.includes("application/json")) {
+    req.body = {};
+    next();
+    return;
+  }
+
+  let body = "";
+  let tooLarge = false;
+  req.setEncoding("utf8");
+  req.on("data", (chunk: string) => {
+    if (tooLarge) return;
+    body += chunk;
+    if (body.length > 4 * 1024 * 1024) {
+      tooLarge = true;
+      res.status(413).json({ error: "Request body exceeds the 4 MB limit." });
+    }
+  });
+  req.on("end", () => {
+    if (tooLarge) return;
+    if (!body.trim()) {
+      req.body = {};
+      next();
+      return;
+    }
+    try {
+      req.body = JSON.parse(body);
+      next();
+    } catch {
+      res.status(400).json({ error: "Request body must contain valid JSON." });
+    }
+  });
+  req.on("error", next);
+});
 
 app.post("/api/story", async (req, res) => {
   if (!ensureApiKey(res)) return;
@@ -1211,7 +1244,10 @@ app.post("/api/story", async (req, res) => {
           voiceNote +
           styleNote +
           `Target total runtime is ${safeDurationSec} seconds, so aim for roughly ${avgSceneSec} seconds (~${targetWordsPerScene} spoken words) per scene. ` +
-          "ACTING & CUSTOM PROPS RULE: Characters must visually ACT OUT whatever the voiceover explains using timed word-locked beats[] (`cuePhrase` copied from narrationText + action like pick_up, open_close, hand_over, point, sit, stand_up, walk, interact, surprise, excitement). " +
+          "ACTING QUALITY RULE: Every scene must feel staged and performed, never like static portraits with mouth movement. Create 3-5 distinct, non-overlapping beats per scene when the narration allows. Each beat needs an exact cuePhrase copied verbatim from narrationText, an actorId, a supported action, and a concrete actionDescription that explains the physical sequence (anticipation, movement, contact/action, reaction, settle). " +
+          "Do not use the same generic point/wave/idle pose repeatedly. Match gestures to meaning: explain with open palms, disagree with a head turn and recoil, think with gaze away and hand to chin, notice with a quick eye/head lead, pick up with reach-bend-grasp-lift, hand over with reach-transfer-release, sit with bend-lower-settle, stand with lean-forward-push-rise, walk/run with a clear destination and opposite arm/leg swing. " +
+          "Use targetPropId only when it exactly matches an existing background prop name or a customProps[].id. For pick_up, set targetPropId and do not set heldProp; the renderer attaches the object only after the grasp. For hold_object, use heldProp or targetPropId. For hand_over, include targetCharacterId. " +
+          "Give each actor a clear start/end position when movement is needed, alternate speaker/listener reactions, and make non-speaking characters look toward the speaker or the relevant prop. Preserve believable screen direction and keep characters from teleporting between positions. " +
           "When the story needs a special object (a glowing magic box, safe door, delivery package, bubbling pot, lever machine, bicycle, cart, chalkboard, etc.), define it inside scene.customProps[] with simple shapes and named movable parts (`partRole: movable_lid | movable_arm | movable_wheel | fill_level | glow`) so parts actually open, spin, swing, rise, or glow synced to the beat! " +
           "SCENE CONTINUITY RULE: Whenever two scenes take place in the same room/setting to show a follow-up action or explanation, set `reuseSceneFromOrder` to the 0-based index of the earlier scene so background colors, props, and cast positions remain seamless. " +
           "Never write speaker name prefixes (like 'BOB:') inside narrationText — write clean natural spoken sentences only. " +
@@ -2041,30 +2077,4 @@ app.post("/api/post-kit", async (req, res) => {
   }
 });
 
-async function startServer() {
-  if (!isProduction) {
-    const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.resolve(__dirname, "dist");
-    if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
-      app.get("*", (_req, res) => {
-        res.sendFile(path.join(distPath, "index.html"));
-      });
-    }
-  }
-
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`StoryRig Studio server running on http://localhost:${PORT}`);
-  });
-}
-
-startServer().catch((err) => {
-  console.error("Failed to start server:", err);
-  process.exit(1);
-});
+export { app };

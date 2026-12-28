@@ -328,22 +328,68 @@ export const ChatStudioView: React.FC<ChatStudioViewProps> = ({
     null;
 
   const isEmptyWelcome = messages.length === 0 && !guidedSession?.active;
+  const workflowStages = [
+    { label: "Story", done: activeProject.scenes.length > 0 },
+    { label: "Cast", done: activeProject.characters.length > 0 },
+    { label: "Acting", done: activeProject.scenes.some((scene) => (scene.beats?.length ?? 0) > 0) },
+    {
+      label: "Voice",
+      done: activeProject.scenes.some((scene) => scene.audio.source === "gemini" && scene.audio.byteSize > 0),
+    },
+    { label: "Export", done: Boolean(activeProject.storage?.exported) },
+  ];
+  const completedWorkflowSteps = workflowStages.filter((step) => step.done).length;
+  const currentWorkflowStep = workflowStages.findIndex((step) => !step.done);
 
   return (
     <div className="flex-1 flex min-h-0 relative overflow-hidden">
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        <div className="shrink-0 border-b border-[#1F2937]/70 bg-[#0D1421]/90 px-4 sm:px-6 py-2.5">
+          <div className="max-w-[960px] mx-auto flex items-center gap-3 overflow-x-auto">
+            <div className="shrink-0 pr-2">
+              <div className="text-[9px] font-semibold tracking-[0.16em] text-[#64748B] uppercase">Production</div>
+              <div className="text-[11px] text-[#94A3B8] tabular-nums">{completedWorkflowSteps}/{workflowStages.length} complete</div>
+            </div>
+            <div className="flex items-center gap-2 min-w-max">
+              {workflowStages.map((step, index) => {
+                const current = !step.done && index === currentWorkflowStep;
+                return (
+                  <div key={step.label} className="flex items-center gap-2">
+                    <div
+                      className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+                        step.done
+                          ? "border-emerald-500/25 bg-emerald-500/[0.07] text-emerald-300"
+                          : current
+                          ? "border-amber-400/35 bg-amber-400/[0.08] text-amber-200"
+                          : "border-[#263449] bg-[#111B2B] text-[#718096]"
+                      }`}
+                    >
+                      <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[9px] ${
+                        step.done ? "bg-emerald-400/15" : current ? "bg-amber-300/15" : "bg-[#263449]"
+                      }`}>
+                        {step.done ? <Check className="h-3 w-3" /> : index + 1}
+                      </span>
+                      {step.label}
+                    </div>
+                    {index < workflowStages.length - 1 && <span className="h-px w-3 bg-[#263449]" />}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
         {/* Centered ChatGPT / Claude Style Scroll Canvas */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-8">
           <div className="max-w-[760px] mx-auto space-y-6">
             {isEmptyWelcome && (
               <div className="pt-10 sm:pt-16 pb-4 text-center space-y-5">
                 <h1 className="text-3xl sm:text-4xl font-semibold text-[#F8FAFC] tracking-tight">
-                  What story should we animate?
+                  What story are we bringing to life?
                 </h1>
                 <p className="text-sm text-[#94A3B8] max-w-md mx-auto leading-relaxed">
                   {studioSettings.mode === "guided"
-                    ? "Tell me your idea and I'll walk you through ratio, length, scenes, voice, and style step by step."
-                    : "Manual mode is on — send a story idea and I'll build it instantly with your saved Settings."}
+                    ? "Start with an idea. StoryRig will shape the script, cast the characters, plan the acting, add voices and prepare the final animation."
+                    : "Describe the story you want to see. Build the script, direct the scenes and refine each character performance in one workspace."}
                 </p>
                 <div className="flex flex-wrap justify-center gap-2.5 pt-2">
                   {STARTER_PROMPTS.map((prompt, i) => (

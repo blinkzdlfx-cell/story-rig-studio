@@ -211,12 +211,23 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
         : baseTargetX;
 
       drawX = isCaged ? baseTargetX : lerp(startX, endX, eased);
-      activeFacing = activeBeat.endPosition?.facing ?? activeBeat.startPosition?.facing ?? activeFacing;
-      activeView = activeBeat.endPosition?.viewAngle ?? activeBeat.startPosition?.viewAngle ?? activeView;
+      const startFacing = activeBeat.startPosition?.facing ?? placement.facing;
+      const endFacing = activeBeat.endPosition?.facing ?? startFacing;
+      const startView = activeBeat.startPosition?.viewAngle ?? placement.viewAngle ?? ch.rig.defaultView ?? "three_quarter";
+      const endView = activeBeat.endPosition?.viewAngle ?? startView;
+      // A turn changes direction at the action's midpoint instead of snapping at beat start.
+      activeFacing = activeBeat.action === "turn" && startFacing !== endFacing
+        ? (bProg < 0.52 ? startFacing : endFacing)
+        : endFacing;
+      activeView = bProg < 0.52 ? startView : endView;
       if (activeBeat.emotion) activeEmotion = activeBeat.emotion;
       beatAction = activeBeat.action;
       if (activeBeat.heldProp) heldProp = activeBeat.heldProp;
-      else if (activeBeat.targetPropId) heldProp = activeBeat.targetPropId;
+      else if (
+        activeBeat.targetPropId &&
+        (activeBeat.action === "hold_object" || activeBeat.action === "hand_over" ||
+          (activeBeat.action === "pick_up" && bProg >= 0.72))
+      ) heldProp = activeBeat.targetPropId;
 
       if (activeBeat.action === "walk" || activeBeat.action === "run") activePose = "walk";
       else if (activeBeat.action === "point") activePose = "point";
@@ -260,6 +271,19 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
     : null;
 
   const speakerCoords = resolvedMap.get(scene.speakerCharacterId);
+  const pickedUpPropId =
+    activeBeat?.action === "pick_up" &&
+    activeBeat.targetPropId &&
+    activeBeatInfo &&
+    activeBeatInfo.beatProgress >= 0.72
+      ? activeBeat.targetPropId
+      : undefined;
+  const stageBackgroundProps = pickedUpPropId
+    ? scene.background.props.filter((prop) => prop.toLowerCase() !== pickedUpPropId.toLowerCase())
+    : scene.background.props;
+  const stageCustomProps = pickedUpPropId
+    ? scene.customProps?.filter((prop) => prop.id !== pickedUpPropId)
+    : scene.customProps;
   const cameraTransform = `translate(${width / 2 + panShiftX}, ${baseHorizonY}) scale(${camZoom}) translate(${-width / 2}, ${-baseHorizonY})`;
 
   return (
@@ -284,7 +308,7 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
 
         {/* Stage & AI-Generated Articulated Custom Props */}
         <SvgSceneProps
-          props={scene.background.props}
+          props={stageBackgroundProps}
           width={width}
           groundY={groundY}
           s={charBaseScale * 0.9}
@@ -293,7 +317,7 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
         />
 
         <SvgCustomStageProps
-          customProps={scene.customProps}
+          customProps={stageCustomProps}
           width={width}
           groundY={groundY}
           baseScale={charBaseScale * 0.9}
@@ -349,6 +373,19 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
             } else if (activeBeat.action === "point" && activeExplainerAnchor) {
               worldTarget = activeExplainerAnchor;
             }
+          }
+
+          // After contact, lift the picked-up prop with the hand so it does not
+          // remain glued to the floor or appear twice on the stage.
+          if (worldTarget && activeBeat?.action === "pick_up" && activeBeatInfo) {
+            const liftProgress = easeInOutCubic(
+              Math.max(0, Math.min(1, (activeBeatInfo.beatProgress - 0.68) / 0.32))
+            );
+            const carryX = coords.x + (coords.facing === "right" ? 22 : -22) * coords.scale;
+            worldTarget = {
+              x: lerp(worldTarget.x, carryX, liftProgress * 0.25),
+              y: worldTarget.y - 42 * coords.scale * liftProgress,
+            };
           }
 
           let lookAtOffsetX = 0;

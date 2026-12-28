@@ -15,6 +15,7 @@ import {
   type Point2D,
 } from "../lib/ikKinematics";
 import { inferCharacterSpecies, shadeHex } from "../lib/propCoordinates";
+import { getActingMotion, getGaitFrame } from "../lib/actingMotion";
 import { SvgHeldProp } from "./svgPropsAndSets";
 
 export interface SvgCharacterRigProps {
@@ -310,12 +311,14 @@ const SvgAnimalRig: React.FC<SvgCharacterRigProps & { species: CharacterSpecies 
   const tailWag = Math.sin(timeSec * (emotion === "happy" ? 8 : 3.5)) * 18;
   const breath = Math.sin(timeSec * 2.4) * 1.4 * s;
   const isWalking = pose === "walk" || beatAction === "walk" || beatAction === "run";
-  const walkPhase = isWalking ? Math.sin(timeSec * (beatAction === "run" ? 13 : 8.5)) : 0;
+  const gait = getGaitFrame(timeSec, isWalking ? (beatAction === "run" ? "run" : "walk") : undefined);
+  const acting = getActingMotion(beatAction, beatProgress, timeSec, emotion, isSpeaking);
+  const walkPhase = gait.armSwing;
 
   // Conversational forearm phrasing gesture (no speech vertical bounce!)
   const bodyW = (species === "bear" ? 56 : species === "bird" ? 36 : 42) * s;
   const bodyH = (species === "bear" ? 68 : 54) * s;
-  const hipY = -22 * s + sitOffsetY;
+  const hipY = -22 * s + sitOffsetY - gait.rootLift * s - acting.rootLift * s;
   const shoulderY = hipY - bodyH * 0.72 + breath;
   const headY = hipY - bodyH - 18 * s + breath * 0.7;
 
@@ -346,16 +349,8 @@ const SvgAnimalRig: React.FC<SvgCharacterRigProps & { species: CharacterSpecies 
   const frontArmIK = solveTwoBoneIK(shoulderFront, armTargets.frontHandTarget, armLen1, armLen2, armTargets.frontBend);
   const backArmIK = solveTwoBoneIK(shoulderBack, armTargets.backHandTarget, armLen1, armLen2, armTargets.backBend);
 
-  const leanDeg =
-    beatAction === "pick_up" || beatAction === "hand_over" || beatAction === "open_close"
-      ? 10 * Math.sin(Math.min(1, beatProgress) * Math.PI)
-      : beatAction === "sadness" || pose === "sad"
-      ? 7
-      : emotion === "surprised"
-      ? -6
-      : 0;
-
-  const nodDeg = isSpeaking ? Math.sin(timeSec * 4.2) * 3.5 : 0;
+  const leanDeg = acting.leanDeg + (isWalking ? gait.leanDeg : 0);
+  const nodDeg = acting.headTiltDeg;
 
   return (
     <g transform={`translate(${x}, ${groundY}) scale(${flip}, 1)`}>
@@ -625,12 +620,13 @@ export const SvgCharacterRig: React.FC<SvgCharacterRigProps> = (props) => {
   const torsoH = (rig.bodyShape === "compact" ? 68 : 84) * s;
   const legH = (rig.bodyShape === "compact" ? 46 : 60) * s * legLenScale;
 
-  // Natural grounded ribcage breathing ONLY (zero bobbing bounce on dialogue)
+  // Grounded gait and action-specific body mechanics; all values are frame deterministic.
   const breathY = Math.sin(timeSec * 2.15) * 1.4 * s;
   const isWalking = pose === "walk" || beatAction === "walk" || beatAction === "run";
-  const walkCycle = isWalking ? Math.sin(timeSec * (beatAction === "run" ? 13 : 8)) : 0;
+  const gait = getGaitFrame(timeSec, isWalking ? (beatAction === "run" ? "run" : "walk") : undefined);
+  const acting = getActingMotion(beatAction, beatProgress, timeSec, emotion, isSpeaking);
 
-  const hipY = -legH + sitOffsetY + (isWalking ? Math.abs(walkCycle) * -3 * s : 0);
+  const hipY = -legH + sitOffsetY - (gait.rootLift + acting.rootLift) * s;
   const shoulderY = hipY - torsoH + 14 * s + breathY;
   const headCenterY = hipY - torsoH - 36 * s + neckShift * s + breathY * 0.7;
 
@@ -671,36 +667,19 @@ export const SvgCharacterRig: React.FC<SvgCharacterRigProps> = (props) => {
 
   const sitKneePush = sitOffsetY > 4 ? 22 * s : 0;
   const backFootTarget: Point2D = {
-    x: -torsoW * 0.22 + sitKneePush - walkCycle * 18 * s,
-    y: -3 * s - Math.max(0, -walkCycle) * 10 * s,
+    x: -torsoW * 0.22 + sitKneePush + gait.backFoot.x * s,
+    y: -3 * s + gait.backFoot.y * s,
   };
   const frontFootTarget: Point2D = {
-    x: torsoW * 0.22 + sitKneePush + walkCycle * 18 * s,
-    y: -3 * s - Math.max(0, walkCycle) * 10 * s,
+    x: torsoW * 0.22 + sitKneePush + gait.frontFoot.x * s,
+    y: -3 * s + gait.frontFoot.y * s,
   };
 
   const backLegIK = solveTwoBoneIK(backHip, backFootTarget, thighL, shinL, -1);
   const frontLegIK = solveTwoBoneIK(frontHip, frontFootTarget, thighL, shinL, -1);
 
-  const leanDeg =
-    beatAction === "pick_up" || beatAction === "hand_over" || beatAction === "open_close"
-      ? 11 * Math.sin(Math.min(1, beatProgress) * Math.PI)
-      : beatAction === "sadness" || pose === "sad"
-      ? 6
-      : emotion === "surprised"
-      ? -6
-      : isSpeaking
-      ? 2.2
-      : 0;
-
-  const headNodDeg =
-    isSpeaking
-      ? Math.sin(timeSec * 4.5) * 3.5
-      : emotion === "sad"
-      ? 8
-      : pose === "thinking"
-      ? -6
-      : 0;
+  const leanDeg = acting.leanDeg + (isWalking ? gait.leanDeg : 0);
+  const headNodDeg = acting.headTiltDeg;
 
   const sleeveColor = shadeHex(rig.outfitColor, 8);
   const trouserColor = "#1E293B";
