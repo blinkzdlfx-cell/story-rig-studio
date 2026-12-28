@@ -1126,7 +1126,7 @@ function extractApiError(
 function ensureApiKey(res: express.Response): boolean {
   if (!process.env.GEMINI_API_KEY) {
     res.status(503).json({
-      error: "GEMINI_API_KEY is not configured. Please add it in Settings > Secrets.",
+      error: "GEMINI_API_KEY is not configured. Add it as a Cloudflare Worker secret named GEMINI_API_KEY, then retry.",
     });
     return false;
   }
