@@ -12,8 +12,6 @@ const runtimeEnv = bindings as unknown as WorkerEnv;
 
 // Load the Worker secret before importing server.ts because its Gemini clients
 // are initialized at module scope.
-process.env.CLOUDFLARE_WORKER = "true";
-process.env.NODE_ENV = "production";
 process.env.GEMINI_API_KEY = runtimeEnv.GEMINI_API_KEY ?? "";
 
 const { app } = await import("../server");
