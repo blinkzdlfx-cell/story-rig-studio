@@ -211,12 +211,23 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
         : baseTargetX;
 
       drawX = isCaged ? baseTargetX : lerp(startX, endX, eased);
-      activeFacing = activeBeat.endPosition?.facing ?? activeBeat.startPosition?.facing ?? activeFacing;
-      activeView = activeBeat.endPosition?.viewAngle ?? activeBeat.startPosition?.viewAngle ?? activeView;
+      const startFacing = activeBeat.startPosition?.facing ?? placement.facing;
+      const endFacing = activeBeat.endPosition?.facing ?? startFacing;
+      const startView = activeBeat.startPosition?.viewAngle ?? placement.viewAngle ?? ch.rig.defaultView ?? "three_quarter";
+      const endView = activeBeat.endPosition?.viewAngle ?? startView;
+      // A turn changes direction at the action's midpoint instead of snapping at beat start.
+      activeFacing = activeBeat.action === "turn" && startFacing !== endFacing
+        ? (bProg < 0.52 ? startFacing : endFacing)
+        : endFacing;
+      activeView = bProg < 0.52 ? startView : endView;
       if (activeBeat.emotion) activeEmotion = activeBeat.emotion;
       beatAction = activeBeat.action;
       if (activeBeat.heldProp) heldProp = activeBeat.heldProp;
-      else if (activeBeat.targetPropId) heldProp = activeBeat.targetPropId;
+      else if (
+        activeBeat.targetPropId &&
+        (activeBeat.action === "hold_object" || activeBeat.action === "hand_over" ||
+          (activeBeat.action === "pick_up" && bProg >= 0.72))
+      ) heldProp = activeBeat.targetPropId;
 
       if (activeBeat.action === "walk" || activeBeat.action === "run") activePose = "walk";
       else if (activeBeat.action === "point") activePose = "point";
