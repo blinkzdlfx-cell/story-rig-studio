@@ -271,6 +271,19 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
     : null;
 
   const speakerCoords = resolvedMap.get(scene.speakerCharacterId);
+  const pickedUpPropId =
+    activeBeat?.action === "pick_up" &&
+    activeBeat.targetPropId &&
+    activeBeatInfo &&
+    activeBeatInfo.beatProgress >= 0.72
+      ? activeBeat.targetPropId
+      : undefined;
+  const stageBackgroundProps = pickedUpPropId
+    ? scene.background.props.filter((prop) => prop.toLowerCase() !== pickedUpPropId.toLowerCase())
+    : scene.background.props;
+  const stageCustomProps = pickedUpPropId
+    ? scene.customProps?.filter((prop) => prop.id !== pickedUpPropId)
+    : scene.customProps;
   const cameraTransform = `translate(${width / 2 + panShiftX}, ${baseHorizonY}) scale(${camZoom}) translate(${-width / 2}, ${-baseHorizonY})`;
 
   return (
@@ -295,7 +308,7 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
 
         {/* Stage & AI-Generated Articulated Custom Props */}
         <SvgSceneProps
-          props={scene.background.props}
+          props={stageBackgroundProps}
           width={width}
           groundY={groundY}
           s={charBaseScale * 0.9}
@@ -304,7 +317,7 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
         />
 
         <SvgCustomStageProps
-          customProps={scene.customProps}
+          customProps={stageCustomProps}
           width={width}
           groundY={groundY}
           baseScale={charBaseScale * 0.9}
@@ -360,6 +373,19 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
             } else if (activeBeat.action === "point" && activeExplainerAnchor) {
               worldTarget = activeExplainerAnchor;
             }
+          }
+
+          // After contact, lift the picked-up prop with the hand so it does not
+          // remain glued to the floor or appear twice on the stage.
+          if (worldTarget && activeBeat?.action === "pick_up" && activeBeatInfo) {
+            const liftProgress = easeInOutCubic(
+              Math.max(0, Math.min(1, (activeBeatInfo.beatProgress - 0.68) / 0.32))
+            );
+            const carryX = coords.x + (coords.facing === "right" ? 22 : -22) * coords.scale;
+            worldTarget = {
+              x: lerp(worldTarget.x, carryX, liftProgress * 0.25),
+              y: worldTarget.y - 42 * coords.scale * liftProgress,
+            };
           }
 
           let lookAtOffsetX = 0;
