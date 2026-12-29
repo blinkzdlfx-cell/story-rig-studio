@@ -1,3 +1,4 @@
+import { inferSceneChoreography } from "./choreography";
 import type {
   AudioMixSettings,
   MusicMood,
@@ -10,7 +11,7 @@ import type {
 } from "../types";
 import { hasCageProp, inferCharacterSpecies } from "./propCoordinates";
 
-export const RENDERER_VERSION = "2026.12.25.p8";
+export const RENDERER_VERSION = "2026.12.29.p9";
 export const SCENE_TAIL_GAP_SEC = 0.18;
 
 export interface SceneTimelineEntry {
@@ -300,8 +301,8 @@ export function resolveBeatAtLocalTime(
   localTimeSec: number,
   sceneDurationSec: number
 ): { beat: SceneBeat; beatProgress: number; beatElapsedSec: number } | null {
-  const beats = scene.beats;
-  if (!beats || beats.length === 0) return null;
+  const beats = scene.beats && scene.beats.length > 0 ? scene.beats : inferSceneChoreography(scene);
+  if (beats.length === 0) return null;
 
   const safeSceneDur = Number.isFinite(sceneDurationSec) && sceneDurationSec > 0 ? sceneDurationSec : 1;
   const safeLocalTime = Number.isFinite(localTimeSec) ? Math.max(0, Math.min(safeSceneDur, localTimeSec)) : 0;
