@@ -318,9 +318,9 @@ const SvgAnimalRig: React.FC<SvgCharacterRigProps & { species: CharacterSpecies 
   // Conversational forearm phrasing gesture (no speech vertical bounce!)
   const bodyW = (species === "bear" ? 56 : species === "bird" ? 36 : 42) * s;
   const bodyH = (species === "bear" ? 68 : 54) * s;
-  const hipY = -22 * s + sitOffsetY - gait.rootLift * s - acting.rootLift * s;
-  const shoulderY = hipY - bodyH * 0.72 + breath;
-  const headY = hipY - bodyH - 18 * s + breath * 0.7;
+  const hipY = -22 * s + sitOffsetY + acting.crouch * bodyH * 0.2 - gait.rootLift * s - acting.rootLift * s;
+  const shoulderY = hipY - bodyH * 0.72 + breath - acting.shoulderLift * s;
+  const headY = hipY - bodyH - 18 * s + breath * 0.7 - acting.shoulderLift * s * 0.35;
 
   const speechGest = isSpeaking
     ? {
@@ -350,6 +350,7 @@ const SvgAnimalRig: React.FC<SvgCharacterRigProps & { species: CharacterSpecies 
   const backArmIK = solveTwoBoneIK(shoulderBack, armTargets.backHandTarget, armLen1, armLen2, armTargets.backBend);
 
   const leanDeg = acting.leanDeg + (isWalking ? gait.leanDeg : 0);
+  const upperBodyRotation = leanDeg + acting.torsoTwistDeg;
   const nodDeg = acting.headTiltDeg;
 
   return (
@@ -358,7 +359,7 @@ const SvgAnimalRig: React.FC<SvgCharacterRigProps & { species: CharacterSpecies 
       {/* Contact Shadow */}
       <ellipse cx={0} cy={4 * s} rx={bodyW * 0.72} ry={9 * s} fill="rgba(0,0,0,0.28)" />
 
-      <g transform={`rotate(${leanDeg}, 0, ${hipY})`}>
+      <g transform={`rotate(${upperBodyRotation}, 0, ${hipY})`}>
         {/* Tail */}
         {species !== "bird" && species !== "bear" && (
           <path
