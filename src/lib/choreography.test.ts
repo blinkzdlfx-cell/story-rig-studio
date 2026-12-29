@@ -15,6 +15,7 @@ test("fallback choreography detects pickup and coordinated handover", () => {
   const beats = inferSceneChoreography(scene);
   assert.equal(beats[0].action, "pick_up"); assert.equal(beats[0].targetPropId, "wallet");
   assert.equal(beats[1].action, "hand_over"); assert.equal(beats[1].targetCharacterId, "leo");
+  assert.equal(beats[1].targetPropId, "wallet");
 });
 test("handover uses one deterministic, continuous arc shared by both hands", () => {
   const from = { x: 100, scale: 1, facing: "right" as const }, to = { x: 300, scale: 1, facing: "left" as const };
