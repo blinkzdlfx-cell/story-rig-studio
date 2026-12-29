@@ -1,4 +1,5 @@
-"""
+"""Rendering pipeline compatibility check: Kokoro runtime is validated in CI.
+
 StoryRig Studio — Hybrid TTS, Audio Mixer & Authoritative Timeline Sync
 Generates missing scene voiceovers (Edge TTS, Piper TTS, or Gemini TTS),
 computes Rhubarb-compatible viseme timelines, builds the authoritative
