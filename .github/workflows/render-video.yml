@@ -18,6 +18,7 @@ on:
         default: false
   push:
     paths:
+      - ".github/workflows/render-video.yml"
       - "projects/*.json"
       - "scripts/**"
       - "src/lib/**"
