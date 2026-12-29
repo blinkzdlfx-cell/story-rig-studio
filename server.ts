@@ -511,10 +511,6 @@ const SCENE_ITEM_SCHEMA = {
           targetPropId: { type: "string" },
           heldProp: { type: "string" },
           targetCharacterId: { type: "string" },
-          startPosition: { type: "string" },
-          endPosition: { type: "string" },
-          startFacing: { type: "string" },
-          endFacing: { type: "string" },
           emotion: { type: "string" },
           moveToPosition: { type: "string", description: "Legacy alias for endPosition." },
           startPosition: { type: "string", description: "Optional stage slot: far_left, left, center, right, far_right." },
@@ -925,6 +921,7 @@ function sanitizeScene(
       emotion: "happy",
       viewAngle: "three_quarter",
       heldProp: undefined,
+      lookAtCharacterId: undefined,
     });
   }
 
