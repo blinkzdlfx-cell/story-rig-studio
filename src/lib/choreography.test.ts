@@ -25,5 +25,6 @@ test("handover uses one deterministic, continuous arc shared by both hands", () 
 });
 test("fallback choreography clamps scene timing and never invents a partner", () => {
   const solo = { ...scene, activeCharacters: [scene.activeCharacters[0]] }, beats = inferSceneChoreography(solo);
-  assert.equal(beats[1].targetCharacterId, undefined); assert.ok(beats.every((beat) => beat.startSec >= 0 && beat.endSec <= solo.durationSec));
+  assert.equal(beats[1].action, "hold_object"); assert.equal(beats[1].targetCharacterId, undefined);
+  assert.equal(beats[1].targetPropId, "wallet"); assert.ok(beats.every((beat) => beat.startSec >= 0 && beat.endSec <= solo.durationSec));
 });
