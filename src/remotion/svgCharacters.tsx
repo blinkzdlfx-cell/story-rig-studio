@@ -358,7 +358,7 @@ const SvgAnimalRig: React.FC<SvgCharacterRigProps & { species: CharacterSpecies 
       {/* Contact Shadow */}
       <ellipse cx={0} cy={4 * s} rx={bodyW * 0.72} ry={9 * s} fill="rgba(0,0,0,0.28)" />
 
-      <g transform={`rotate(${leanDeg}, 0, ${hipY})`}>
+      <g transform={`rotate(${upperBodyRotation}, 0, ${hipY})`}>
         {/* Tail */}
         {species !== "bird" && species !== "bear" && (
           <path
@@ -626,9 +626,9 @@ export const SvgCharacterRig: React.FC<SvgCharacterRigProps> = (props) => {
   const gait = getGaitFrame(timeSec, isWalking ? (beatAction === "run" ? "run" : "walk") : undefined);
   const acting = getActingMotion(beatAction, beatProgress, timeSec, emotion, isSpeaking);
 
-  const hipY = -legH + sitOffsetY - (gait.rootLift + acting.rootLift) * s;
-  const shoulderY = hipY - torsoH + 14 * s + breathY;
-  const headCenterY = hipY - torsoH - 36 * s + neckShift * s + breathY * 0.7;
+  const hipY = -legH + sitOffsetY + acting.crouch * legH * 0.24 - (gait.rootLift + acting.rootLift) * s;
+  const shoulderY = hipY - torsoH + 14 * s + breathY - acting.shoulderLift * s;
+  const headCenterY = hipY - torsoH - 36 * s + neckShift * s + breathY * 0.7 - acting.shoulderLift * s * 0.35;
 
   // Conversational hand gesture when speaking & no external beat target
   const speakHandTarget: Point2D | null =
@@ -679,6 +679,7 @@ export const SvgCharacterRig: React.FC<SvgCharacterRigProps> = (props) => {
   const frontLegIK = solveTwoBoneIK(frontHip, frontFootTarget, thighL, shinL, -1);
 
   const leanDeg = acting.leanDeg + (isWalking ? gait.leanDeg : 0);
+  const upperBodyRotation = leanDeg + acting.torsoTwistDeg;
   const headNodDeg = acting.headTiltDeg;
 
   const sleeveColor = shadeHex(rig.outfitColor, 8);
