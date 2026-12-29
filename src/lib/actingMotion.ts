@@ -6,7 +6,7 @@ export interface GaitFrame {
   phase: number; frontFoot: FootStep; backFoot: FootStep;
   rootLift: number; armSwing: number; leanDeg: number;
 }
-export interface ActingMotion { leanDeg: number; headTiltDeg: number; rootLift: number; tremble: number; }
+export interface ActingMotion { leanDeg: number; headTiltDeg: number; rootLift: number; tremble: number; crouch: number; torsoTwistDeg: number; shoulderLift: number; }
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 const smoothstep = (value: number) => { const t = clamp01(value); return t * t * (3 - 2 * t); };
@@ -60,15 +60,23 @@ export function getActingMotion(
   let headTiltDeg = isSpeaking ? Math.sin(timeSec * 4.1) * 1.8 : 0;
   let rootLift = 0;
   let tremble = 0;
+  let crouch = 0;
+  let torsoTwistDeg = 0;
+  let shoulderLift = 0;
 
   switch (action) {
     case "pick_up":
       leanDeg += 2.5 * phase.anticipation + 8 * phase.drive + 3 * phase.contact - 2.5 * phase.recovery;
       headTiltDeg += 2 * phase.anticipation + 5 * phase.drive + 2 * phase.contact - 2 * phase.settle;
+      crouch = 0.26 * phase.drive + 0.12 * phase.contact;
+      torsoTwistDeg = 3.5 * phase.drive - 1.5 * phase.recovery;
+      shoulderLift = 1.5 * phase.contact;
       break;
     case "hand_over":
       leanDeg += 2 * phase.anticipation + 5.5 * phase.drive + 2 * phase.contact - 2 * phase.recovery;
       headTiltDeg -= 2.5 * phase.drive + 1.5 * phase.contact;
+      torsoTwistDeg = 4.5 * phase.drive + 1.5 * phase.contact;
+      shoulderLift = 1.8 * phase.contact;
       break;
     case "open_close":
       leanDeg += 1.5 * phase.anticipation + 4.5 * phase.drive + 2.5 * phase.contact;
@@ -78,6 +86,7 @@ export function getActingMotion(
     case "turn":
       leanDeg += 2 * phase.anticipation + 3 * Math.sin(p * Math.PI * 2) * (1 - phase.settle);
       headTiltDeg += 3 * phase.drive;
+      torsoTwistDeg = 7 * phase.drive + 2 * phase.contact;
       break;
     case "look_at": headTiltDeg += 4 * phase.drive + 1.5 * phase.contact; break;
     case "point":
@@ -88,11 +97,15 @@ export function getActingMotion(
       leanDeg -= 7 * phase.overshoot + 2 * phase.contact;
       headTiltDeg -= 6 * phase.overshoot + 2 * phase.contact;
       rootLift += 3.5 * phase.overshoot;
+      shoulderLift = 4 * phase.overshoot;
+      torsoTwistDeg = -2.5 * phase.overshoot;
       break;
     case "fear":
       leanDeg -= 5 * phase.anticipation + 2 * phase.contact;
       headTiltDeg -= 3.5;
       tremble = Math.sin(timeSec * 23) * 1.7 * (0.35 + phase.recovery);
+      shoulderLift = 3 + 1.5 * phase.anticipation;
+      torsoTwistDeg = Math.sin(timeSec * 9) * 1.6;
       break;
     case "sadness": leanDeg += 5 + 2 * phase.settle; headTiltDeg += 6 + 2 * phase.settle; break;
     case "excitement":
@@ -100,8 +113,8 @@ export function getActingMotion(
       headTiltDeg -= 2.5 * phase.overshoot;
       rootLift += Math.max(0, Math.sin(timeSec * 10)) * 3.5 * (0.35 + phase.overshoot);
       break;
-    case "sit": leanDeg += 3 * phase.drive; break;
-    case "stand_up": leanDeg -= 4 * phase.drive + phase.contact; rootLift += 2 * Math.sin(Math.PI * p); break;
+    case "sit": leanDeg += 3 * phase.drive; crouch = 0.32 * phase.drive + 0.08 * phase.settle; break;
+    case "stand_up": leanDeg -= 4 * phase.drive + phase.contact; rootLift += 2 * Math.sin(Math.PI * p); crouch = 0.3 * (1 - phase.drive); break;
     case "think": headTiltDeg -= 6 + phase.contact; leanDeg += 1.2; break;
     case "react": leanDeg -= 3 * phase.overshoot; headTiltDeg += 2.5 * phase.overshoot; break;
     case "interact": leanDeg += 3 * phase.drive + 2 * phase.contact; break;
@@ -112,5 +125,5 @@ export function getActingMotion(
       else if (emotion === "angry") { leanDeg += 2; headTiltDeg -= 2; }
       else if (emotion === "happy") headTiltDeg += Math.sin(timeSec * 2.2) * 1.5;
   }
-  return { leanDeg, headTiltDeg, rootLift, tremble };
+  return { leanDeg, headTiltDeg, rootLift, tremble, crouch, torsoTwistDeg, shoulderLift };
 }
