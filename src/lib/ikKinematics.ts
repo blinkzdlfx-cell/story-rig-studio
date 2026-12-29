@@ -159,12 +159,16 @@ export function computeArmTargets(
       y: shoulderY + 22 * s + actionWave,
     };
     const ramp = easeInOutCubic(Math.min(1, beatProgress / (beatAction === "hand_over" || beatAction === "interact" ? 0.84 : 0.72)));
+    const settle = beatAction === "hand_over" || beatAction === "interact"
+      ? evaluatePerformanceBeat(beatAction, beatProgress).settle
+      : 0;
+    const reachWeight = ramp * (1 - settle * 0.72);
     return {
       backHandTarget: { x: backAnchorX - 4 * s, y: shoulderY + 48 * s },
       frontHandTarget: reachTarget
         ? {
-            x: lerp(frontAnchorX + 12 * s, reachTarget.x, ramp),
-            y: lerp(shoulderY + 30 * s, reachTarget.y + actionWave * 0.5, ramp),
+            x: lerp(frontAnchorX + 12 * s, reachTarget.x, reachWeight),
+            y: lerp(shoulderY + 30 * s, reachTarget.y + actionWave * 0.5, reachWeight),
           }
         : fallbackHand,
       backBend: 1,
