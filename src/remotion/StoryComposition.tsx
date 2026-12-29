@@ -488,7 +488,7 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
         {activeBeat?.action === "hand_over" &&
           activeBeat.targetCharacterId &&
           activeBeatInfo &&
-          activeBeatInfo.beatProgress > 0.18 && activeBeatInfo.beatProgress < 0.84 && (() => {
+          activeBeatInfo.beatProgress > 0.22 && activeBeatInfo.beatProgress < 0.84 && (() => {
             const fromC = resolvedMap.get(activeBeat.actorId);
             const toC = resolvedMap.get(activeBeat.targetCharacterId);
             if (!fromC || !toC) return null;
