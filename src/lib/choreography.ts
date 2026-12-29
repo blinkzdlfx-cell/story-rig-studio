@@ -39,13 +39,14 @@ export function inferSceneChoreography(scene: Pick<Scene, "id" | "durationSec" |
   const count = sentences.length;
   let carriedPropId: string | undefined;
   return sentences.map((sentence, index) => {
-    const action = actionForSentence(sentence);
+    const suggestedAction = actionForSentence(sentence);
+    const action = suggestedAction === "hand_over" && !partner ? "hold_object" : suggestedAction;
     const normalized = sentence.toLowerCase();
     const matchedProp = propCandidates.find((p) => [p.id, p.label].some((candidate) => {
       const words = candidate.toLowerCase().replace(/[_-]+/g, " ").split(/\s+/).filter((w) => w.length > 2);
       return words.length > 0 && words.some((word) => normalized.includes(word));
     }));
-    const actionPropId = matchedProp?.id || (action === "hand_over" ? carriedPropId : undefined);
+    const actionPropId = matchedProp?.id || (action === "hand_over" || action === "hold_object" ? carriedPropId : undefined);
     if ((action === "pick_up" || action === "hold_object") && actionPropId) carriedPropId = actionPropId;
     const startSec = (duration * index) / count;
     const endSec = Math.min(duration, Math.max(startSec + 0.45, (duration * (index + 1)) / count));
@@ -55,8 +56,8 @@ export function inferSceneChoreography(scene: Pick<Scene, "id" | "durationSec" |
       actionDescription: sentence.slice(0, 120), actorId, action,
       emotion: action === "surprise" ? "surprised" : action === "fear" ? "sad" : action === "think" ? "focused" : "happy",
       targetCharacterId: action === "hand_over" ? partner?.characterId : undefined,
-      targetPropId: action === "pick_up" || action === "open_close" || action === "hand_over" ? actionPropId : undefined,
-      heldProp: action === "hand_over" ? actionPropId : undefined,
+      targetPropId: action === "pick_up" || action === "open_close" || action === "hand_over" || action === "hold_object" ? actionPropId : undefined,
+      heldProp: action === "hand_over" || action === "hold_object" ? actionPropId : undefined,
     };
   });
 }
