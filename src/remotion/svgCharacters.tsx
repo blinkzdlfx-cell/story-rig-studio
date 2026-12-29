@@ -358,7 +358,7 @@ const SvgAnimalRig: React.FC<SvgCharacterRigProps & { species: CharacterSpecies 
       {/* Contact Shadow */}
       <ellipse cx={0} cy={4 * s} rx={bodyW * 0.72} ry={9 * s} fill="rgba(0,0,0,0.28)" />
 
-      <g transform={`rotate(${upperBodyRotation}, 0, ${hipY})`}>
+      <g transform={`rotate(${leanDeg}, 0, ${hipY})`}>
         {/* Tail */}
         {species !== "bird" && species !== "bear" && (
           <path
@@ -727,7 +727,7 @@ export const SvgCharacterRig: React.FC<SvgCharacterRigProps> = (props) => {
       ))}
 
       {/* Upper Body Group with natural acting lean */}
-      <g transform={`rotate(${leanDeg}, 0, ${hipY})`}>
+      <g transform={`rotate(${upperBodyRotation}, 0, ${hipY})`}>
         {/* Back Arm */}
         <g>
           <polyline
