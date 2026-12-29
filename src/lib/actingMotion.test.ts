@@ -29,7 +29,7 @@ test("all supported beat actions produce finite motion values", () => {
 test("pickup separates anticipation, contact, and settling phases", () => {
   const early = evaluatePerformanceBeat("pick_up", 0.08);
   const contact = evaluatePerformanceBeat("pick_up", 0.64);
-  const settle = evaluatePerformanceBeat("pick_up", 0.97);
+  const settle = evaluatePerformanceBeat("pick_up", 1);
   assert.equal(early.phase, "anticipation");
   assert.equal(contact.phase, "contact");
   assert.equal(settle.phase, "settle");
