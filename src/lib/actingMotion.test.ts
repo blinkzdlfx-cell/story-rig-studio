@@ -39,3 +39,14 @@ test("pickup separates anticipation, contact, and settling phases", () => {
 test("reactions use a sharper overshoot than a held-object action", () => {
   assert.ok(evaluatePerformanceBeat("surprise", 0.28).overshoot > evaluatePerformanceBeat("hold_object", 0.28).overshoot);
 });
+
+
+test("pickup, sitting and surprise use visible whole-body mechanics", () => {
+  const pickup = getActingMotion("pick_up", 0.58, 1.2, "focused", false);
+  const sitting = getActingMotion("sit", 0.65, 1.2, "neutral", false);
+  const surprise = getActingMotion("surprise", 0.28, 1.2, "surprised", false);
+  assert.ok(pickup.crouch > 0);
+  assert.notEqual(pickup.torsoTwistDeg, 0);
+  assert.ok(sitting.crouch > 0);
+  assert.ok(surprise.shoulderLift > 0);
+});
