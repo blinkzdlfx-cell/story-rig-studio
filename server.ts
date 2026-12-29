@@ -943,6 +943,8 @@ function sanitizeScene(
         obj.targetCharacterId && validSet.has(String(obj.targetCharacterId)) && activeCharacters.some((a) => a.characterId === String(obj.targetCharacterId))
           ? String(obj.targetCharacterId)
           : undefined;
+      const normalizedAction = normalizeBeatAction(obj.action);
+      const action = normalizedAction === "hand_over" && !targetCharacterId ? "hold_object" : normalizedAction;
       const rawStart = obj.startSec ?? obj.atSec ?? bIdx * 1.4;
       const startSec = Number(clampNum(rawStart, 0, Math.max(0.4, sceneDur - 0.5), bIdx * 1.4).toFixed(2));
       const rawEnd =
@@ -960,7 +962,7 @@ function sanitizeScene(
         cuePhrase: obj.cuePhrase ? String(obj.cuePhrase).trim().slice(0, 64) : undefined,
         actionDescription: String(obj.actionDescription || "").trim().slice(0, 90),
         actorId,
-        action: normalizeBeatAction(obj.action),
+        action,
         targetPropId: obj.targetPropId
           ? String(obj.targetPropId).trim().slice(0, 40)
           : obj.targetProp
