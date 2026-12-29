@@ -970,10 +970,10 @@ function sanitizeScene(
         targetCharacterId,
         emotion: obj.emotion ? pickOne(obj.emotion, VALID_EMOTIONS, "happy") : "happy",
         startPosition: startTarget
-          ? { slot: startTarget.slot, xNormalized: startTarget.xNormalized, facing: pickOne(obj.startFacing, VALID_FACINGS, "right") }
+          ? { slot: startTarget.slot, xNormalized: startTarget.xNormalized, facing: obj.startFacing ? pickOne(obj.startFacing, VALID_FACINGS, "right") : undefined }
           : undefined,
         endPosition: moveTarget
-          ? { slot: moveTarget.slot, xNormalized: moveTarget.xNormalized, facing: pickOne(obj.endFacing, VALID_FACINGS, "right") }
+          ? { slot: moveTarget.slot, xNormalized: moveTarget.xNormalized, facing: obj.endFacing ? pickOne(obj.endFacing, VALID_FACINGS, "right") : undefined }
           : undefined,
       };
     })
