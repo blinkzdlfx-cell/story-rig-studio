@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:acting": "tsx --test src/lib/actingMotion.test.ts"
+    "test:acting": "tsx --test src/lib/actingMotion.test.ts src/lib/choreography.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
