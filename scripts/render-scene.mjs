@@ -85,7 +85,12 @@ if (fs.existsSync(entryPath)) {
 
 // Evaluate bundle in a tiny VM sandbox so Node computes the exact same timeline & render hashes
 const bundleCode = fs.readFileSync(bundlePath, "utf8");
-const sandbox = { window: {}, globalThis: {}, console, MessageChannel, TextEncoder, TextDecoder };
+const windowStub = {
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent() { return true; },
+};
+const sandbox = { window: windowStub, globalThis: {}, console, MessageChannel, TextEncoder, TextDecoder };
 sandbox.globalThis = sandbox;
 vm.runInNewContext(bundleCode, sandbox);
 const RendererLib = sandbox.StoryRigRenderer;
