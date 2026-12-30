@@ -4,6 +4,7 @@
   "main": "./src/worker.ts",
   "compatibility_date": "2026-12-28",
   "compatibility_flags": ["nodejs_compat"],
+  "previews": {},
   "alias": {
     "body-parser": "./src/worker-body-parser.ts"
   },
