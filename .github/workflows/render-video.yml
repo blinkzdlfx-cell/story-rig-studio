@@ -57,14 +57,14 @@ jobs:
           bun add --no-save esbuild@^0.28.2 playwright
           bunx playwright install --with-deps chromium
           # Kokoro's spaCy curated-transformer dependency uses torch.jit.script.
-          # Pin a known-compatible CPU PyTorch pair before installing Kokoro so
+          # Pin PyTorch 2.6 CPU wheels, required by the installed Transformers release, before Kokoro so
           # pip cannot select a newer incompatible torch build on Python 3.12.
-          python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch==2.5.1+cpu" "torchaudio==2.5.1+cpu"
+          python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu" "torchaudio==2.6.0+cpu"
           python -m pip install --no-cache-dir "kokoro==0.9.4" soundfile edge-tts numpy
           python - <<'PY'
           import torch
           from kokoro import KPipeline
-          assert torch.__version__.startswith("2.5.1"), torch.__version__
+          assert torch.__version__.startswith("2.6.0"), torch.__version__
           assert callable(torch.jit.script), "PyTorch JIT scripting API is unavailable"
           print(f"Verified Kokoro with PyTorch {torch.__version__}")
           PY
