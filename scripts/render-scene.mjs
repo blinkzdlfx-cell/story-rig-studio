@@ -7,6 +7,7 @@
 import fs from "fs";
 import path from "path";
 import vm from "vm";
+import { MessageChannel } from "node:worker_threads";
 import { execFileSync, spawnSync } from "child_process";
 
 const rawArgs = process.argv.slice(2);
@@ -83,7 +84,7 @@ if (fs.existsSync(entryPath)) {
 
 // Evaluate bundle in a tiny VM sandbox so Node computes the exact same timeline & render hashes
 const bundleCode = fs.readFileSync(bundlePath, "utf8");
-const sandbox = { window: {}, globalThis: {}, console };
+const sandbox = { window: {}, globalThis: {}, console, MessageChannel };
 sandbox.globalThis = sandbox;
 vm.runInNewContext(bundleCode, sandbox);
 const RendererLib = sandbox.StoryRigRenderer;
