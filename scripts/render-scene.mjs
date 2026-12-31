@@ -8,6 +8,17 @@ import fs from "fs";
 import path from "path";
 import vm from "vm";
 import { MessageChannel } from "node:worker_threads";
+
+// React Scheduler may create MessagePorts while evaluating the browser bundle in this VM.
+// Node keeps referenced MessagePorts alive even after rendering and Chromium have finished.
+// Unref both ports so these scheduler channels cannot pin the CLI process open.
+class UnrefMessageChannel extends MessageChannel {
+  constructor() {
+    super();
+    this.port1.unref();
+    this.port2.unref();
+  }
+}
 import { TextEncoder, TextDecoder } from "node:util";
 import { execFileSync, spawnSync } from "child_process";
 
@@ -90,7 +101,7 @@ const windowStub = {
   removeEventListener() {},
   dispatchEvent() { return true; },
 };
-const sandbox = { window: windowStub, globalThis: {}, console, MessageChannel, TextEncoder, TextDecoder };
+const sandbox = { window: windowStub, globalThis: {}, console, MessageChannel: UnrefMessageChannel, TextEncoder, TextDecoder };
 sandbox.globalThis = sandbox;
 vm.runInNewContext(bundleCode, sandbox);
 const RendererLib = sandbox.StoryRigRenderer;
