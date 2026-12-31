@@ -20,7 +20,8 @@ class UnrefMessageChannel extends MessageChannel {
   }
 }
 import { TextEncoder, TextDecoder } from "node:util";
-import { execFileSync, spawnSync } from "child_process";
+import { execFileSync } from "child_process";
+import process from "node:process";
 
 const rawArgs = process.argv.slice(2);
 const resumeFlag = rawArgs.includes("--resume");
@@ -191,6 +192,7 @@ try {
       }
       browser = await chromium.launch({ headless: true });
       page = await browser.newPage({ viewport: { width, height } });
+      page.setDefaultTimeout(120_000);
       const htmlPath = path.resolve("scripts/rig-canvas-template.html");
       await page.goto(`file://${htmlPath}`);
       await page.addScriptTag({ path: bundlePath });
@@ -219,6 +221,9 @@ try {
       );
       const frameFile = path.join(framesDir, `frame_${String(f).padStart(5, "0")}.png`);
       await stageHandle.screenshot({ path: frameFile, omitBackground: false });
+      if ((f + 1) % 24 === 0 || f + 1 === entry.frameCount) {
+        console.log(`[RENDER PROGRESS] ${scene.id}: ${f + 1}/${entry.frameCount} frames`);
+      }
     }
 
     execFileSync(
@@ -340,3 +345,12 @@ if (fs.existsSync(mixedWav)) {
 console.log(
   `[VALIDATED] ${finalMp4}: ${actualW}x${actualH} @ ${fps}fps, ${actualFrames} frames, duration ${videoDur.toFixed(3)}s`
 );
+
+// All rendering, browser cleanup, FFmpeg muxing, and ffprobe validation are complete.
+// Some browser/React runtime handles can remain referenced after successful output.
+// Report them for diagnosis, flush the success log, then terminate this one-shot CLI
+// so GitHub Actions can proceed to the artifact-upload step.
+const remainingResources = process.getActiveResourcesInfo?.() ?? [];
+console.log(`[RENDERER EXIT] Validated output is ready; remaining Node resources: ${JSON.stringify(remainingResources)}`);
+await new Promise((resolve) => process.stdout.write("", resolve));
+process.exit(0);
