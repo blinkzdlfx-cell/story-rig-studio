@@ -18,6 +18,7 @@ on:
         default: false
   push:
     paths:
+      - ".github/workflows/render-video.yml"
       - "projects/*.json"
       - "scripts/**"
       - "src/lib/**"
@@ -34,10 +35,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
+          bun-version: latest
+
+      - name: Install locked project dependencies
+        run: bun install --frozen-lockfile
 
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
@@ -48,10 +52,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg jq unzip curl
-          npm ci || npm install --no-save esbuild playwright
-          npm install --no-save playwright
-          npx playwright install --with-deps chromium
-          pip install --quiet kokoro soundfile edge-tts numpy
+          # Use Bun consistently with the repository's bun.lock. Vite 8 requires
+          # esbuild 0.27/0.28; override the older root peer for this render job.
+          bun add --no-save esbuild@^0.28.2 playwright
+          bunx playwright install --with-deps chromium
+          # Kokoro's spaCy curated-transformer dependency uses torch.jit.script.
+          # Pin PyTorch 2.6 CPU wheels, required by the installed Transformers release, before Kokoro so
+          # pip cannot select a newer incompatible torch build on Python 3.12.
+          python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu" "torchaudio==2.6.0+cpu"
+          python -m pip install --no-cache-dir "kokoro==0.9.4" soundfile edge-tts numpy
+          python - <<'PY'
+          import torch
+          from kokoro import KPipeline
+          assert torch.__version__.startswith("2.6.0"), torch.__version__
+          assert callable(torch.jit.script), "PyTorch JIT scripting API is unavailable"
+          print(f"Verified Kokoro with PyTorch {torch.__version__}")
+          PY
           RHUBARB_VER="1.13.0"
           curl -fsSL "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v${RHUBARB_VER}/Rhubarb-Lip-Sync-${RHUBARB_VER}-Linux.zip" -o /tmp/rhubarb.zip
           unzip -q /tmp/rhubarb.zip -d /tmp/rhubarb

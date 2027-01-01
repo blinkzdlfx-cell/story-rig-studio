@@ -1,5 +1,6 @@
 import type { CharacterPose, ViewAngle } from "../types";
 import { getGaitFrame } from "./actingMotion";
+import { evaluatePerformanceBeat } from "./performanceEngine";
 
 export interface Point2D {
   x: number;
@@ -126,7 +127,8 @@ export function computeArmTargets(
   const idleSway = Math.sin(t * 2.4) * 3 * s;
 
   if (beatAction === "pick_up") {
-    const reachCurve = Math.sin(Math.min(1, beatProgress) * Math.PI);
+    const phases = evaluatePerformanceBeat("pick_up", beatProgress);
+    const reachCurve = Math.sin(Math.min(1, beatProgress / 0.78) * Math.PI);
     const defaultHand = {
       x: frontAnchorX + (26 + reachCurve * 14) * s,
       y: shoulderY + (36 + reachCurve * 24) * s,
@@ -135,8 +137,8 @@ export function computeArmTargets(
       backHandTarget: { x: backAnchorX - 6 * s, y: shoulderY + 52 * s },
       frontHandTarget: reachTarget
         ? {
-            x: lerp(frontAnchorX + 12 * s, reachTarget.x, easeInOutCubic(Math.min(1, beatProgress * 1.4))),
-            y: lerp(shoulderY + 38 * s, reachTarget.y, easeInOutCubic(Math.min(1, beatProgress * 1.4))),
+            x: lerp(frontAnchorX + 12 * s, reachTarget.x, easeInOutCubic(Math.min(1, beatProgress / 0.58)) * (1 - phases.settle * 0.58)),
+            y: lerp(shoulderY + 38 * s, reachTarget.y, easeInOutCubic(Math.min(1, beatProgress / 0.58)) * (1 - phases.settle * 0.58)),
           }
         : defaultHand,
       backBend: 1,
@@ -156,13 +158,17 @@ export function computeArmTargets(
       x: frontAnchorX + extend,
       y: shoulderY + 22 * s + actionWave,
     };
-    const ramp = easeInOutCubic(Math.min(1, beatProgress * 1.5));
+    const ramp = easeInOutCubic(Math.min(1, beatProgress / (beatAction === "hand_over" || beatAction === "interact" ? 0.84 : 0.72)));
+    const settle = beatAction === "hand_over" || beatAction === "interact"
+      ? evaluatePerformanceBeat(beatAction, beatProgress).settle
+      : 0;
+    const reachWeight = ramp * (1 - settle * 0.72);
     return {
       backHandTarget: { x: backAnchorX - 4 * s, y: shoulderY + 48 * s },
       frontHandTarget: reachTarget
         ? {
-            x: lerp(frontAnchorX + 12 * s, reachTarget.x, ramp),
-            y: lerp(shoulderY + 30 * s, reachTarget.y + actionWave * 0.5, ramp),
+            x: lerp(frontAnchorX + 12 * s, reachTarget.x, reachWeight),
+            y: lerp(shoulderY + 30 * s, reachTarget.y + actionWave * 0.5, reachWeight),
           }
         : fallbackHand,
       backBend: 1,

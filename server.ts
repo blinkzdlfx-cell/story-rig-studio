@@ -414,6 +414,7 @@ const SCENE_ITEM_SCHEMA = {
           emotion: { type: "string", description: "One of: neutral, happy, surprised, angry, sad, focused." },
           viewAngle: { type: "string", description: "Optional: front or three_quarter." },
           heldProp: { type: "string", description: "Optional prop ID/name held in hand." },
+          lookAtCharacterId: { type: "string", description: "Optional exact character ID this character should watch or respond to." },
         },
         required: ["characterId", "slot", "facing", "pose", "emotion"],
       },
@@ -497,7 +498,7 @@ const SCENE_ITEM_SCHEMA = {
     beats: {
       type: "array",
       description:
-        "3-5 non-overlapping word-locked physical choreography beats matching narrationText (actions: walk, run, sit, stand_up, turn, look_at, pick_up, hold_object, open_close, hand_over, point, react, think, surprise, fear, sadness, excitement, interact). Each beat must describe a visible change in body, hands, gaze, position, or prop.",
+        "4-7 distinct, non-overlapping word-locked physical choreography beats matching narrationText when scene length allows (actions: walk, run, sit, stand_up, turn, look_at, pick_up, hold_object, open_close, hand_over, point, react, think, surprise, fear, sadness, excitement, interact). Each beat must describe a visible change in body, hands, gaze, position, or prop.",
       items: {
         type: "object",
         properties: {
@@ -511,7 +512,11 @@ const SCENE_ITEM_SCHEMA = {
           heldProp: { type: "string" },
           targetCharacterId: { type: "string" },
           emotion: { type: "string" },
-          moveToPosition: { type: "string" },
+          moveToPosition: { type: "string", description: "Legacy alias for endPosition." },
+          startPosition: { type: "string", description: "Optional stage slot: far_left, left, center, right, far_right." },
+          endPosition: { type: "string", description: "Optional destination slot: far_left, left, center, right, far_right." },
+          startFacing: { type: "string", description: "Optional initial facing: left or right." },
+          endFacing: { type: "string", description: "Optional final facing: left or right." },
         },
         required: ["startSec", "endSec", "actorId", "action"],
       },
@@ -896,6 +901,7 @@ function sanitizeScene(
         emotion: pickOne(a.emotion, VALID_EMOTIONS, "neutral"),
         viewAngle: a.viewAngle ? pickOne(a.viewAngle, VALID_VIEWS, "three_quarter") : undefined,
         heldProp: a.heldProp ? String(a.heldProp).trim().slice(0, 36) : undefined,
+        lookAtCharacterId: validSet.has(String(a.lookAtCharacterId)) ? String(a.lookAtCharacterId) : undefined,
       };
     })
     .filter((entry) => {
@@ -915,6 +921,7 @@ function sanitizeScene(
       emotion: "happy",
       viewAngle: "three_quarter",
       heldProp: undefined,
+      lookAtCharacterId: undefined,
     });
   }
 
@@ -928,14 +935,16 @@ function sanitizeScene(
 
   const rawBeats = Array.isArray(raw.beats) ? raw.beats : [];
   const beats = rawBeats
-    .slice(0, 5)
+    .slice(0, 7)
     .map((b, bIdx) => {
       const obj = (b && typeof b === "object" ? b : {}) as Record<string, unknown>;
       const actorId = validSet.has(String(obj.actorId)) ? String(obj.actorId) : speakerCharacterId;
       const targetCharacterId =
-        obj.targetCharacterId && validSet.has(String(obj.targetCharacterId))
+        obj.targetCharacterId && validSet.has(String(obj.targetCharacterId)) && activeCharacters.some((a) => a.characterId === String(obj.targetCharacterId))
           ? String(obj.targetCharacterId)
           : undefined;
+      const normalizedAction = normalizeBeatAction(obj.action);
+      const action = normalizedAction === "hand_over" && !targetCharacterId ? "hold_object" : normalizedAction;
       const rawStart = obj.startSec ?? obj.atSec ?? bIdx * 1.4;
       const startSec = Number(clampNum(rawStart, 0, Math.max(0.4, sceneDur - 0.5), bIdx * 1.4).toFixed(2));
       const rawEnd =
@@ -943,7 +952,8 @@ function sanitizeScene(
           ? obj.endSec
           : startSec + Number(clampNum(obj.durationSec, 0.6, sceneDur, 1.8).toFixed(2));
       const endSec = Number(clampNum(rawEnd, startSec + 0.35, sceneDur, Math.min(sceneDur, startSec + 1.8)).toFixed(2));
-      const moveTarget = posTokenToCoord(obj.moveToPosition);
+      const startTarget = posTokenToCoord(obj.startPosition);
+      const moveTarget = posTokenToCoord(obj.endPosition ?? obj.moveToPosition);
 
       return {
         id: `beat_${idx + 1}_${bIdx + 1}`,
@@ -952,7 +962,7 @@ function sanitizeScene(
         cuePhrase: obj.cuePhrase ? String(obj.cuePhrase).trim().slice(0, 64) : undefined,
         actionDescription: String(obj.actionDescription || "").trim().slice(0, 90),
         actorId,
-        action: normalizeBeatAction(obj.action),
+        action,
         targetPropId: obj.targetPropId
           ? String(obj.targetPropId).trim().slice(0, 40)
           : obj.targetProp
@@ -961,8 +971,11 @@ function sanitizeScene(
         heldProp: obj.heldProp ? String(obj.heldProp).trim().slice(0, 40) : undefined,
         targetCharacterId,
         emotion: obj.emotion ? pickOne(obj.emotion, VALID_EMOTIONS, "happy") : "happy",
+        startPosition: startTarget
+          ? { slot: startTarget.slot, xNormalized: startTarget.xNormalized, facing: obj.startFacing ? pickOne(obj.startFacing, VALID_FACINGS, "right") : undefined }
+          : undefined,
         endPosition: moveTarget
-          ? { slot: moveTarget.slot, xNormalized: moveTarget.xNormalized }
+          ? { slot: moveTarget.slot, xNormalized: moveTarget.xNormalized, facing: obj.endFacing ? pickOne(obj.endFacing, VALID_FACINGS, "right") : undefined }
           : undefined,
       };
     })
@@ -1244,10 +1257,10 @@ app.post("/api/story", async (req, res) => {
           voiceNote +
           styleNote +
           `Target total runtime is ${safeDurationSec} seconds, so aim for roughly ${avgSceneSec} seconds (~${targetWordsPerScene} spoken words) per scene. ` +
-          "ACTING QUALITY RULE: Every scene must feel staged and performed, never like static portraits with mouth movement. Create 3-5 distinct, non-overlapping beats per scene when the narration allows. Each beat needs an exact cuePhrase copied verbatim from narrationText, an actorId, a supported action, and a concrete actionDescription that explains the physical sequence (anticipation, movement, contact/action, reaction, settle). " +
+          "ACTING QUALITY RULE: Every scene must feel like a directed 2D cutout-cartoon performance, not static portraits. Create 4-7 distinct, non-overlapping beats per scene when narration length allows. Do not plan lip sync or mouth-shape cues; prioritize full-body acting and visual storytelling. Each beat needs an exact cuePhrase copied verbatim from narrationText, an actorId, a supported action, and a concrete actionDescription that explains the physical sequence (anticipation, movement, contact/action, reaction, settle). " +
           "Do not use the same generic point/wave/idle pose repeatedly. Match gestures to meaning: explain with open palms, disagree with a head turn and recoil, think with gaze away and hand to chin, notice with a quick eye/head lead, pick up with reach-bend-grasp-lift, hand over with reach-transfer-release, sit with bend-lower-settle, stand with lean-forward-push-rise, walk/run with a clear destination and opposite arm/leg swing. " +
-          "Use targetPropId only when it exactly matches an existing background prop name or a customProps[].id. For pick_up, set targetPropId and do not set heldProp; the renderer attaches the object only after the grasp. For hold_object, use heldProp or targetPropId. For hand_over, include targetCharacterId. " +
-          "Give each actor a clear start/end position when movement is needed, alternate speaker/listener reactions, and make non-speaking characters look toward the speaker or the relevant prop. Preserve believable screen direction and keep characters from teleporting between positions. " +
+          "Use targetPropId only when it exactly matches an existing background prop name or a customProps[].id. For pick_up, set targetPropId and do not set heldProp; the renderer attaches the object only after the grasp. For hold_object, use heldProp or targetPropId. For hand_over, include targetCharacterId and the prop identity; stage both people reaching toward one shared transfer point, the receiver closing their hand, the giver releasing, and the receiver settling with the prop. The receiving character must visibly react and reach, not remain idle. " +
+          "Give actors explicit startPosition/endPosition and startFacing/endFacing when movement is needed. Stage the listener with a clear response action and lookAtCharacterId. Preserve screen direction, character spacing, foot contact and scene continuity; avoid teleporting, floating feet, frozen listeners, and repeated generic pointing. For walk/run, show a destination, opposite arm/leg swing, planted stance and arrival settle. For pickup, show crouch, reach, grasp, lift and recovery. For sit/stand, show weight shift and leg/hip movement. " +
           "When the story needs a special object (a glowing magic box, safe door, delivery package, bubbling pot, lever machine, bicycle, cart, chalkboard, etc.), define it inside scene.customProps[] with simple shapes and named movable parts (`partRole: movable_lid | movable_arm | movable_wheel | fill_level | glow`) so parts actually open, spin, swing, rise, or glow synced to the beat! " +
           "SCENE CONTINUITY RULE: Whenever two scenes take place in the same room/setting to show a follow-up action or explanation, set `reuseSceneFromOrder` to the 0-based index of the earlier scene so background colors, props, and cast positions remain seamless. " +
           "Never write speaker name prefixes (like 'BOB:') inside narrationText — write clean natural spoken sentences only. " +
@@ -1903,7 +1916,7 @@ app.post("/api/story-shotlist", async (req, res) => {
       ai.interactions.create({
         model: modelName,
         system_instruction:
-          "You are an animation storyboard director converting an approved script into timed visual scenes, camera shots, word-locked character beats[], dynamic customProps[], reuseSceneFromOrder continuity, and explainerVisuals[]. " +
+          "You are a professional 2D cutout-animation storyboard director. Convert the approved script into timed scenes with readable staging, character blocking, motivated camera shots, word-locked physical beats, object continuity and partner reactions. Prioritize actions the audience can understand at a glance; avoid static characters, repeated generic gestures, and lip-sync instructions. " +
           `Generate EXACTLY ${safeScenesCount} scenes covering the full script cleanly. Auto-cast as many characters (up to 10) with accurate gender/ageGroup/species/voices if existingCharacters is empty, or reuse exact existing character IDs if provided. ` +
           "Return ONLY valid JSON matching STORY_SCHEMA.",
         input:

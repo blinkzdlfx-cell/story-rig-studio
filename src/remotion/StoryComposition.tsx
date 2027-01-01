@@ -9,6 +9,7 @@ import type {
 } from "../types";
 import { easeInOutCubic, easeOutBack, lerp, worldToShoulderLocalTarget } from "../lib/ikKinematics";
 import { getActiveViseme } from "../lib/lipsync";
+import { getHandoverPoint } from "../lib/choreography";
 import {
   getExplainerAnchorCoords,
   getScenePropWorldCoords,
@@ -196,6 +197,7 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
 
     const isCaged = ch.id === cagedCharId && Boolean(cageBounds);
     const isBeatActor = Boolean(activeBeat && activeBeat.actorId === ch.id);
+    const isInteractionReceiver = Boolean(activeBeat?.action === "hand_over" && activeBeat.targetCharacterId === ch.id);
 
     if (isBeatActor && activeBeat && activeBeatInfo) {
       const bProg = Math.max(0, Math.min(1, effectiveBeatProg));
@@ -222,12 +224,10 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
       activeView = bProg < 0.52 ? startView : endView;
       if (activeBeat.emotion) activeEmotion = activeBeat.emotion;
       beatAction = activeBeat.action;
-      if (activeBeat.heldProp) heldProp = activeBeat.heldProp;
-      else if (
-        activeBeat.targetPropId &&
-        (activeBeat.action === "hold_object" || activeBeat.action === "hand_over" ||
-          (activeBeat.action === "pick_up" && bProg >= 0.72))
-      ) heldProp = activeBeat.targetPropId;
+      if (activeBeat.action === "hand_over") {
+        heldProp = bProg < 0.22 ? (activeBeat.heldProp || activeBeat.targetPropId || heldProp) : undefined;
+      } else if (activeBeat.heldProp) heldProp = activeBeat.heldProp;
+      else if (activeBeat.targetPropId && (activeBeat.action === "hold_object" || (activeBeat.action === "pick_up" && bProg >= 0.72))) heldProp = activeBeat.targetPropId;
 
       if (activeBeat.action === "walk" || activeBeat.action === "run") activePose = "walk";
       else if (activeBeat.action === "point") activePose = "point";
@@ -238,6 +238,13 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
       else if (activeBeat.action === "stand_up") {
         sitOffsetY = lerp(22, 0, eased) * charBaseScale * ch.rig.heightScale;
       }
+    } else if (isInteractionReceiver && activeBeat && activeBeatInfo) {
+      const actorPlacement = ordered.find((p) => p.characterId === activeBeat.actorId);
+      const actorX = actorPlacement ? slotXFor(actorPlacement.slot, actorPlacement.xNormalized, ordered.indexOf(actorPlacement)) : baseTargetX;
+      activeFacing = actorX < baseTargetX ? "left" : "right";
+      beatAction = "interact";
+      activeEmotion = activeBeatInfo.beatProgress > 0.7 ? "happy" : "focused";
+      heldProp = activeBeatInfo.beatProgress >= 0.84 ? (activeBeat.heldProp || activeBeat.targetPropId || heldProp) : undefined;
     } else if (!isCaged && localTimeSec < 0.65 && prevPlacement) {
       const enterT = Math.max(0, Math.min(1, localTimeSec / 0.65));
       drawX = lerp(prevX, baseTargetX, 1 - Math.pow(1 - enterT, 3));
@@ -344,17 +351,14 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
           const isSpeaking = character.id === scene.speakerCharacterId;
           const isListening = pairCount >= 2 && !isSpeaking;
           const isBeatActor = Boolean(activeBeat && activeBeat.actorId === character.id);
+          const isInteractionReceiver = Boolean(activeBeat?.action === "hand_over" && activeBeat.targetCharacterId === character.id);
 
           let worldTarget: { x: number; y: number } | null = null;
-          if (isBeatActor && activeBeat) {
-            if (activeBeat.action === "hand_over" && activeBeat.targetCharacterId) {
-              const partner = resolvedMap.get(activeBeat.targetCharacterId);
-              if (partner) {
-                worldTarget = {
-                  x: partner.x + (partner.facing === "left" ? -18 : 18) * partner.scale,
-                  y: groundY - 88 * partner.scale,
-                };
-              }
+          if ((isBeatActor || isInteractionReceiver) && activeBeat) {
+            if (activeBeat.action === "hand_over" && activeBeat.targetCharacterId && activeBeatInfo) {
+              const fromC = resolvedMap.get(activeBeat.actorId);
+              const toC = resolvedMap.get(activeBeat.targetCharacterId);
+              if (fromC && toC) worldTarget = getHandoverPoint(fromC, toC, groundY, activeBeatInfo.beatProgress);
             } else if (
               activeBeat.targetPropId &&
               (activeBeat.action === "pick_up" ||
@@ -484,13 +488,11 @@ export const StoryStageSvg: React.FC<StoryStageSvgProps> = ({
         {activeBeat?.action === "hand_over" &&
           activeBeat.targetCharacterId &&
           activeBeatInfo &&
-          activeBeatInfo.beatProgress > 0.25 && (() => {
+          activeBeatInfo.beatProgress > 0.22 && activeBeatInfo.beatProgress < 0.84 && (() => {
             const fromC = resolvedMap.get(activeBeat.actorId);
             const toC = resolvedMap.get(activeBeat.targetCharacterId);
             if (!fromC || !toC) return null;
-            const tr = Math.min(1, (activeBeatInfo.beatProgress - 0.25) / 0.65);
-            const px = lerp(fromC.x, toC.x, easeInOutCubic(tr));
-            const py = groundY - 82 * charBaseScale - Math.sin(tr * Math.PI) * 38 * charBaseScale;
+            const { x: px, y: py } = getHandoverPoint(fromC, toC, groundY, activeBeatInfo.beatProgress);
             return (
               <SvgHeldProp
                 propName={activeBeat.heldProp || activeBeat.targetPropId || "coin_jar"}
