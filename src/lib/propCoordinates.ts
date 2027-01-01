@@ -1,5 +1,5 @@
 import type {
-  BeatAction,
+  ActingVerb as BeatAction,
   Character,
   CharacterSpecies,
   CustomPropMotionType,
@@ -24,8 +24,6 @@ export function inferCharacterSpecies(character: Character): CharacterSpecies {
   if (character.rig.hairStyle === "robot_dome") return "robot";
 
   const haystack = `${character.name} ${character.role}`.toLowerCase();
-  if (/\b(rat|rodent|vermin|sewer rat)\b/.test(haystack)) return "rat";
-  if (/\b(mouse|mice)\b/.test(haystack)) return "mouse";
   if (/\b(cat|kitten|kitty|feline|tabby)\b/.test(haystack)) return "cat";
   if (/\b(dog|puppy|pup|hound|canine)\b/.test(haystack)) return "dog";
   if (/\b(bird|crow|raven|owl|parrot|sparrow|pigeon|eagle|robin|chick|duck|hawk)\b/.test(haystack))
@@ -128,7 +126,7 @@ export function resolveCustomPropMotionPhase(
 
   if (effectiveMotion === "none") return 0;
 
-  if (isTargetedBeat && (beatAction === "open_close" || beatAction === "interact")) {
+  if (isTargetedBeat && beatAction === "open_close") {
     return Math.sin(Math.min(1, beatProgress) * Math.PI);
   }
   if (effectiveMotion === "lid_open") {

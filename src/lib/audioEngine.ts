@@ -1,46 +1,32 @@
-import type { AudioMixSettings, MusicMood, Project, Scene, SfxCue } from "../types";
-import {
-  resolveTimelineAudioMix,
-  resolveTimelineMusicMood,
-  resolveTimelineSfx,
-} from "./timeline";
+import type { MusicMood, SfxCue } from "../types";
 
 export const MUSIC_MOOD_OPTIONS: { id: MusicMood; label: string; desc: string }[] = [
-  { id: "warm", label: "Warm story", desc: "Gentle acoustic chords" },
-  { id: "playful", label: "Playful cartoon", desc: "Bouncy upbeat melody" },
-  { id: "comedy", label: "Light comedy", desc: "Pizzicato quirk" },
-  { id: "calm", label: "Calm ambient", desc: "Soft floating pads" },
-  { id: "suspense", label: "Suspense", desc: "Subtle tense pulse" },
-  { id: "none", label: "No music", desc: "Voice & SFX only" },
+  { id: "warm", label: "Warm", desc: "Gentle acoustic feel" },
+  { id: "playful", label: "Playful", desc: "Bouncy upbeat pulse" },
+  { id: "comedy", label: "Quirky", desc: "Light pizzicato bounce" },
+  { id: "calm", label: "Calm", desc: "Soft floating chords" },
+  { id: "suspense", label: "Tense", desc: "Subtle mystery pulse" },
+  { id: "none", label: "Off", desc: "Voice & SFX only" },
 ];
-
-/** Infers an appropriate background music mood from a project's title, synopsis, and tone. */
-export function inferMusicMood(project: Pick<Project, "title" | "synopsis" | "prompt" | "audioMix">): MusicMood {
-  return resolveTimelineMusicMood(project);
-}
-
-/** Picks a crisp cartoon SFX cue for a scene based on explicit cue, poses, emotions, and props. */
-export function inferSceneSfx(scene: Scene, project?: Project, sceneIndex = 0): SfxCue {
-  return resolveTimelineSfx(scene, project, sceneIndex);
-}
 
 function midiToHz(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-interface MoodPattern {
-  tempoBpm: number;
-  notes: number[]; // MIDI note numbers per 8th-note step (0 = rest)
-  bass: number[]; // MIDI bass per bar (4 steps = 1 bar)
-  wave: OscillatorType;
-  bassWave: OscillatorType;
-  cutoffHz: number;
-  pluck: boolean;
-}
-
-const MOOD_PATTERNS: Record<Exclude<MusicMood, "none">, MoodPattern> = {
+const MOOD_PATTERNS: Record<
+  Exclude<MusicMood, "none">,
+  {
+    bpm: number;
+    notes: number[];
+    bass: number[];
+    wave: OscillatorType;
+    bassWave: OscillatorType;
+    cutoffHz: number;
+    pluck: boolean;
+  }
+> = {
   warm: {
-    tempoBpm: 94,
+    bpm: 94,
     notes: [60, 64, 67, 72, 67, 64, 62, 67, 69, 64, 60, 64, 65, 69, 72, 69],
     bass: [48, 43, 45, 41],
     wave: "triangle",
@@ -49,7 +35,7 @@ const MOOD_PATTERNS: Record<Exclude<MusicMood, "none">, MoodPattern> = {
     pluck: true,
   },
   playful: {
-    tempoBpm: 122,
+    bpm: 122,
     notes: [67, 71, 74, 0, 72, 69, 67, 0, 69, 72, 76, 74, 71, 67, 62, 0],
     bass: [43, 48, 45, 50],
     wave: "triangle",
@@ -58,7 +44,7 @@ const MOOD_PATTERNS: Record<Exclude<MusicMood, "none">, MoodPattern> = {
     pluck: true,
   },
   comedy: {
-    tempoBpm: 116,
+    bpm: 116,
     notes: [64, 0, 67, 0, 72, 71, 69, 0, 65, 0, 69, 0, 74, 72, 71, 67],
     bass: [48, 45, 41, 43],
     wave: "square",
@@ -67,7 +53,7 @@ const MOOD_PATTERNS: Record<Exclude<MusicMood, "none">, MoodPattern> = {
     pluck: true,
   },
   calm: {
-    tempoBpm: 68,
+    bpm: 68,
     notes: [60, 0, 64, 0, 67, 0, 71, 0, 62, 0, 65, 0, 69, 0, 67, 0],
     bass: [48, 45, 41, 43],
     wave: "sine",
@@ -76,7 +62,7 @@ const MOOD_PATTERNS: Record<Exclude<MusicMood, "none">, MoodPattern> = {
     pluck: false,
   },
   suspense: {
-    tempoBpm: 102,
+    bpm: 102,
     notes: [57, 0, 60, 59, 57, 0, 56, 0, 57, 0, 60, 63, 62, 60, 59, 0],
     bass: [45, 44, 45, 40],
     wave: "triangle",
@@ -86,22 +72,16 @@ const MOOD_PATTERNS: Record<Exclude<MusicMood, "none">, MoodPattern> = {
   },
 };
 
-/**
- * Schedules a seamless procedural music bed onto any AudioContext or OfflineAudioContext
- * between `startTime` and `startTime + durationSec`, routed cleanly through `destination`.
- */
 export function scheduleProceduralMusic(
   ctx: BaseAudioContext,
   destination: AudioNode,
   mood: MusicMood,
   startTime: number,
   durationSec: number
-): { nodes: AudioNode[] } {
-  if (mood === "none" || durationSec <= 0.1) return { nodes: [] };
-
+): void {
+  if (mood === "none" || durationSec <= 0.1) return;
   const pattern = MOOD_PATTERNS[mood];
-  const nodes: AudioNode[] = [];
-  const stepSec = 60 / pattern.tempoBpm / 2; // 8th notes
+  const stepSec = 60 / pattern.bpm / 2;
   const barSec = stepSec * 4;
 
   const filter = ctx.createBiquadFilter();
@@ -109,31 +89,26 @@ export function scheduleProceduralMusic(
   filter.frequency.setValueAtTime(pattern.cutoffHz, startTime);
   filter.Q.setValueAtTime(0.8, startTime);
   filter.connect(destination);
-  nodes.push(filter);
 
   const totalSteps = Math.ceil(durationSec / stepSec);
   for (let i = 0; i < totalSteps; i++) {
     const t = startTime + i * stepSec;
     if (t >= startTime + durationSec) break;
     const note = pattern.notes[i % pattern.notes.length];
-    if (note > 0) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = pattern.wave;
-      osc.frequency.setValueAtTime(midiToHz(note), t);
-
-      const noteLen = pattern.pluck ? stepSec * 0.85 : stepSec * 1.9;
-      const peak = pattern.wave === "square" ? 0.14 : 0.24;
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(peak, t + (pattern.pluck ? 0.015 : 0.09));
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + noteLen);
-
-      osc.connect(gain);
-      gain.connect(filter);
-      osc.start(t);
-      osc.stop(t + noteLen + 0.02);
-      nodes.push(osc, gain);
-    }
+    if (note <= 0) continue;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = pattern.wave;
+    osc.frequency.setValueAtTime(midiToHz(note), t);
+    const len = pattern.pluck ? stepSec * 0.85 : stepSec * 1.9;
+    const peak = pattern.wave === "square" ? 0.12 : 0.22;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(peak, t + (pattern.pluck ? 0.015 : 0.09));
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    osc.connect(gain);
+    gain.connect(filter);
+    osc.start(t);
+    osc.stop(t + len + 0.02);
   }
 
   const totalBars = Math.ceil(durationSec / barSec);
@@ -145,256 +120,115 @@ export function scheduleProceduralMusic(
     const gain = ctx.createGain();
     osc.type = pattern.bassWave;
     osc.frequency.setValueAtTime(midiToHz(bassNote), t);
-
     const len = Math.min(barSec * 0.94, startTime + durationSec - t);
-    const peak = pattern.bassWave === "sawtooth" ? 0.09 : 0.18;
+    const peak = pattern.bassWave === "sawtooth" ? 0.08 : 0.16;
     gain.gain.setValueAtTime(0.0001, t);
     gain.gain.linearRampToValueAtTime(peak, t + 0.04);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.12, len));
-
     osc.connect(gain);
     gain.connect(filter);
     osc.start(t);
     osc.stop(t + len + 0.02);
-    nodes.push(osc, gain);
   }
-
-  return { nodes };
 }
 
-function createNoiseBuffer(ctx: BaseAudioContext, seconds: number): AudioBuffer {
-  const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * seconds));
-  const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < sampleCount; i++) {
-    data[i] = Math.random() * 2 - 1;
-  }
-  return buffer;
+function noiseBuffer(ctx: BaseAudioContext, seconds: number): AudioBuffer {
+  const n = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+  const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
+  return buf;
 }
 
-/** Plays a crisp, expressive procedural cartoon SFX cue at `atTime`. */
-export function triggerCartoonSfx(
+export function triggerSfxCue(
   ctx: BaseAudioContext,
   destination: AudioNode,
   cue: SfxCue,
   atTime: number
 ): void {
   if (!cue || cue === "none") return;
-
-  switch (cue) {
-    case "whoosh": {
-      const src = ctx.createBufferSource();
-      src.buffer = createNoiseBuffer(ctx, 0.34);
-      const filter = ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.Q.setValueAtTime(2.2, atTime);
-      filter.frequency.setValueAtTime(320, atTime);
-      filter.frequency.exponentialRampToValueAtTime(1900, atTime + 0.14);
-      filter.frequency.exponentialRampToValueAtTime(260, atTime + 0.32);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, atTime);
-      gain.gain.linearRampToValueAtTime(0.28, atTime + 0.08);
-      gain.gain.exponentialRampToValueAtTime(0.0001, atTime + 0.33);
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(destination);
-      src.start(atTime);
-      src.stop(atTime + 0.35);
-      break;
-    }
-    case "boing": {
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(180, atTime);
-      osc.frequency.exponentialRampToValueAtTime(520, atTime + 0.1);
-      osc.frequency.exponentialRampToValueAtTime(250, atTime + 0.22);
-      osc.frequency.exponentialRampToValueAtTime(390, atTime + 0.32);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, atTime);
-      gain.gain.linearRampToValueAtTime(0.32, atTime + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, atTime + 0.42);
-      osc.connect(gain);
-      gain.connect(destination);
-      osc.start(atTime);
-      osc.stop(atTime + 0.44);
-      break;
-    }
-    case "sparkle": {
-      [1046.5, 1318.5, 1567.9, 2093.0].forEach((freq, i) => {
-        const t = atTime + i * 0.055;
-        const osc = ctx.createOscillator();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, t);
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.18, t + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
-        osc.connect(gain);
-        gain.connect(destination);
-        osc.start(t);
-        osc.stop(t + 0.34);
-      });
-      break;
-    }
-    case "pop": {
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(360, atTime);
-      osc.frequency.exponentialRampToValueAtTime(760, atTime + 0.08);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, atTime);
-      gain.gain.linearRampToValueAtTime(0.28, atTime + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, atTime + 0.14);
-      osc.connect(gain);
-      gain.connect(destination);
-      osc.start(atTime);
-      osc.stop(atTime + 0.16);
-      break;
-    }
-    case "footstep": {
-      for (let i = 0; i < 3; i++) {
-        const t = atTime + i * 0.22;
-        const osc = ctx.createOscillator();
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(115 - i * 8, t);
-        osc.frequency.exponentialRampToValueAtTime(48, t + 0.07);
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.22, t + 0.01);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-        osc.connect(gain);
-        gain.connect(destination);
-        osc.start(t);
-        osc.stop(t + 0.11);
-      }
-      break;
-    }
-    case "latch": {
-      // Metallic iron cage latch clink
-      [980, 1480].forEach((freq, i) => {
-        const t = atTime + i * 0.07;
-        const osc = ctx.createOscillator();
-        osc.type = "square";
-        osc.frequency.setValueAtTime(freq, t);
-        osc.frequency.exponentialRampToValueAtTime(freq * 0.72, t + 0.09);
-        const filter = ctx.createBiquadFilter();
-        filter.type = "bandpass";
-        filter.frequency.setValueAtTime(freq, t);
-        filter.Q.setValueAtTime(5, t);
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.22, t + 0.008);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-        osc.connect(filter);
-        filter.connect(gain);
-        gain.connect(destination);
-        osc.start(t);
-        osc.stop(t + 0.16);
-      });
-      break;
-    }
-    case "thud": {
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(140, atTime);
-      osc.frequency.exponentialRampToValueAtTime(38, atTime + 0.22);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, atTime);
-      gain.gain.linearRampToValueAtTime(0.42, atTime + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, atTime + 0.28);
-      osc.connect(gain);
-      gain.connect(destination);
-      osc.start(atTime);
-      osc.stop(atTime + 0.3);
-      break;
-    }
-    case "ding": {
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(880, atTime);
-      const over = ctx.createOscillator();
-      over.type = "triangle";
-      over.frequency.setValueAtTime(1760, atTime);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, atTime);
-      gain.gain.linearRampToValueAtTime(0.22, atTime + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, atTime + 0.55);
-      osc.connect(gain);
-      over.connect(gain);
-      gain.connect(destination);
-      osc.start(atTime);
-      over.start(atTime);
-      osc.stop(atTime + 0.58);
-      over.stop(atTime + 0.58);
-      break;
-    }
-    case "rain": {
-      const src = ctx.createBufferSource();
-      src.buffer = createNoiseBuffer(ctx, 1.8);
-      const filter = ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.frequency.setValueAtTime(1800, atTime);
-      filter.Q.setValueAtTime(0.5, atTime);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, atTime);
-      gain.gain.linearRampToValueAtTime(0.08, atTime + 0.25);
-      gain.gain.linearRampToValueAtTime(0.08, atTime + 1.35);
-      gain.gain.exponentialRampToValueAtTime(0.0001, atTime + 1.78);
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(destination);
-      src.start(atTime);
-      src.stop(atTime + 1.8);
-      break;
-    }
-    case "birds": {
-      [0, 0.22].forEach((offset) => {
-        const t = atTime + offset;
-        const osc = ctx.createOscillator();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(2100, t);
-        osc.frequency.exponentialRampToValueAtTime(3100, t + 0.06);
-        osc.frequency.exponentialRampToValueAtTime(1950, t + 0.14);
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, t);
-        gain.gain.linearRampToValueAtTime(0.09, t + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-        osc.connect(gain);
-        gain.connect(destination);
-        osc.start(t);
-        osc.stop(t + 0.18);
-      });
-      break;
-    }
+  if (cue === "whoosh") {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer(ctx, 0.34);
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(340, atTime);
+    filter.frequency.exponentialRampToValueAtTime(1850, atTime + 0.14);
+    filter.frequency.exponentialRampToValueAtTime(260, atTime + 0.32);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, atTime);
+    gain.gain.linearRampToValueAtTime(0.24, atTime + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0001, atTime + 0.33);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(destination);
+    src.start(atTime);
+    src.stop(atTime + 0.35);
+    return;
   }
+  if (cue === "sparkle") {
+    [1046.5, 1318.5, 1567.9, 2093.0].forEach((freq, i) => {
+      const t = atTime + i * 0.055;
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.16, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      osc.connect(gain);
+      gain.connect(destination);
+      osc.start(t);
+      osc.stop(t + 0.32);
+    });
+    return;
+  }
+  if (cue === "ding") {
+    [880, 1760].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      osc.type = freq === 880 ? "sine" : "triangle";
+      osc.frequency.setValueAtTime(freq, atTime);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, atTime);
+      gain.gain.linearRampToValueAtTime(freq === 880 ? 0.16 : 0.09, atTime + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, atTime + 0.52);
+      osc.connect(gain);
+      gain.connect(destination);
+      osc.start(atTime);
+      osc.stop(atTime + 0.55);
+    });
+    return;
+  }
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = cue === "thud" ? "sine" : cue === "latch" ? "square" : "sine";
+  const fStart = cue === "boing" ? 180 : cue === "thud" ? 140 : cue === "footstep" ? 110 : 380;
+  const fEnd = cue === "boing" ? 420 : cue === "thud" ? 38 : cue === "footstep" ? 46 : 780;
+  const dur = cue === "boing" ? 0.34 : cue === "thud" ? 0.26 : 0.14;
+  osc.frequency.setValueAtTime(fStart, atTime);
+  osc.frequency.exponentialRampToValueAtTime(fEnd, atTime + dur * 0.8);
+  gain.gain.setValueAtTime(0.0001, atTime);
+  gain.gain.linearRampToValueAtTime(cue === "thud" ? 0.36 : 0.24, atTime + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, atTime + dur);
+  osc.connect(gain);
+  gain.connect(destination);
+  osc.start(atTime);
+  osc.stop(atTime + dur + 0.02);
 }
 
-/**
- * Computes smooth ducking gain curve for background music based on speech windows.
- * Dips smoothly to ~28% while a narrator/character speaks and rises between scenes.
- */
-export function applyVoiceDuckingEnvelope(
-  musicGainParam: AudioParam,
+export function applyVoiceDucking(
+  param: AudioParam,
   baseVolume: number,
   duckingEnabled: boolean,
   startAudioTime: number,
   speechWindows: { startOffset: number; endOffset: number }[]
 ): void {
-  const safeBase = Math.max(0.0001, baseVolume);
-  const ducked = duckingEnabled ? Math.max(0.0001, safeBase * 0.28) : safeBase;
-
-  musicGainParam.setValueAtTime(safeBase, startAudioTime);
+  const base = Math.max(0.0001, baseVolume);
+  const ducked = duckingEnabled ? Math.max(0.0001, base * 0.28) : base;
+  param.setValueAtTime(base, startAudioTime);
   if (!duckingEnabled || speechWindows.length === 0) return;
-
-  for (const win of speechWindows) {
-    const t0 = startAudioTime + Math.max(0, win.startOffset);
-    const t1 = startAudioTime + Math.max(win.startOffset + 0.1, win.endOffset);
-    musicGainParam.setTargetAtTime(ducked, t0, 0.08);
-    musicGainParam.setTargetAtTime(safeBase, t1, 0.18);
+  for (const w of speechWindows) {
+    param.setTargetAtTime(ducked, startAudioTime + Math.max(0, w.startOffset), 0.08);
+    param.setTargetAtTime(base, startAudioTime + Math.max(w.startOffset + 0.1, w.endOffset), 0.18);
   }
-}
-
-/** Helper to read safe audio mix settings for any project (legacy-safe defaults). */
-export function resolveAudioMix(project: Project): AudioMixSettings {
-  return resolveTimelineAudioMix(project);
 }

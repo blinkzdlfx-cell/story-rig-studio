@@ -159,15 +159,7 @@ try {
     const renderHash = RendererLib.computeSceneHash(
       scene,
       project.characters,
-      project.aspectRatio,
-      {
-        fps,
-        sceneIndex: i,
-        totalScenes: project.scenes.length,
-        ttsEngine: project.ttsEngine || "kokoro",
-        geminiTtsModel: project.geminiTtsModel || "",
-        showCaptions: true,
-      }
+      project.aspectRatio
     );
     const clipMp4 = path.join(cacheDir, `clip_${renderHash}.mp4`);
 
@@ -226,6 +218,7 @@ try {
       }
     }
 
+    const crf = String(process.env.FFMPEG_CRF || "21");
     execFileSync(
       "ffmpeg",
       [
@@ -245,7 +238,7 @@ try {
         "-preset",
         "fast",
         "-crf",
-        "22",
+        crf,
         "-an",
         clipMp4,
       ],

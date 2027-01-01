@@ -3,9 +3,10 @@ import {
   RENDERER_VERSION,
   SCENE_TAIL_GAP_SEC,
   buildProjectTimeline,
+  computeAudioHash,
+  computeSceneHash,
   findTimelineSceneAtTime,
 } from "./timeline";
-import { computeAudioHash, computeSceneHash } from "./lipsync";
 
 export {
   drawFrame,

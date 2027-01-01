@@ -1,4 +1,4 @@
-name: Render 2D Animation
+name: Render 2D Explainer
 
 on:
   workflow_dispatch:
@@ -8,9 +8,17 @@ on:
         required: false
         default: "projects/sample-story.json"
       tts_engine:
-        description: "Voice engine (kokoro, edge, piper, or gemini)"
+        description: "Voice engine (edge or gemini)"
         required: false
-        default: "kokoro"
+        default: "edge"
+      whisper_model:
+        description: "Whisper model size (tiny, base, or small)"
+        required: false
+        default: "base"
+      ffmpeg_crf:
+        description: "FFmpeg H.264 CRF quality (18, 21, or 23)"
+        required: false
+        default: "21"
       publish_release:
         description: "Also upload final MP4 to GitHub Releases"
         type: boolean
@@ -18,10 +26,10 @@ on:
         default: false
   push:
     paths:
-      - ".github/workflows/render-video.yml"
       - "projects/*.json"
       - "scripts/**"
       - "src/lib/**"
+      - "src/remotion/**"
 
 permissions:
   contents: write
@@ -35,63 +43,46 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
         with:
-          bun-version: latest
-
-      - name: Install locked project dependencies
-        run: bun install --frozen-lockfile
+          node-version: 22
 
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install FFmpeg, Playwright Chromium, Rhubarb Lip Sync, and Kokoro TTS
+      - name: Install FFmpeg, Playwright Chromium, Edge TTS, and OpenAI Whisper
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg jq unzip curl
-          # Use Bun consistently with the repository's bun.lock. Vite 8 requires
-          # esbuild 0.27/0.28; override the older root peer for this render job.
-          bun add --no-save esbuild@^0.28.2 playwright
-          bunx playwright install --with-deps chromium
-          # Kokoro's spaCy curated-transformer dependency uses torch.jit.script.
-          # Pin PyTorch 2.6 CPU wheels, required by the installed Transformers release, before Kokoro so
-          # pip cannot select a newer incompatible torch build on Python 3.12.
-          python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu" "torchaudio==2.6.0+cpu"
-          python -m pip install --no-cache-dir "kokoro==0.9.4" soundfile edge-tts numpy
-          python - <<'PY'
-          import torch
-          from kokoro import KPipeline
-          assert torch.__version__.startswith("2.6.0"), torch.__version__
-          assert callable(torch.jit.script), "PyTorch JIT scripting API is unavailable"
-          print(f"Verified Kokoro with PyTorch {torch.__version__}")
-          PY
-          RHUBARB_VER="1.13.0"
-          curl -fsSL "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v${RHUBARB_VER}/Rhubarb-Lip-Sync-${RHUBARB_VER}-Linux.zip" -o /tmp/rhubarb.zip
-          unzip -q /tmp/rhubarb.zip -d /tmp/rhubarb
-          sudo install -m 0755 "/tmp/rhubarb/Rhubarb-Lip-Sync-${RHUBARB_VER}-Linux/rhubarb" /usr/local/bin/rhubarb
-          rm -rf /tmp/rhubarb /tmp/rhubarb.zip
+          sudo apt-get install -y ffmpeg jq
+          npm ci || npm install --no-save esbuild playwright
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          pip install --quiet edge-tts openai-whisper
 
       - name: Restore incremental scene & audio cache
         uses: actions/cache@v4
         with:
           path: .scene-cache
-          key: storyrig-scenes-${{ hashFiles('projects/*.json', 'src/lib/timeline.ts', 'src/lib/rigRenderer.ts') }}
+          key: storyrig-v2-${{ hashFiles('projects/*.json', 'src/lib/timeline.ts', 'src/lib/motionTimeline.ts', 'src/remotion/StoryStage.tsx') }}
           restore-keys: |
-            storyrig-scenes-
+            storyrig-v2-
 
-      - name: Generate voiceovers, lip-sync visemes, timeline, and master audio mix
+      - name: Generate voiceovers, Whisper word timing, timeline & master mix
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python3 scripts/generate-tts-and-lipsync.py \
             "${{ inputs.project_path || 'projects/sample-story.json' }}" \
-            "${{ inputs.tts_engine || 'kokoro' }}" \
-            ".scene-cache"
+            "${{ inputs.tts_engine || 'edge' }}" \
+            ".scene-cache" \
+            "${{ inputs.whisper_model || 'base' }}"
 
-      - name: Render changed scenes via bundled StoryRigRenderer + FFmpeg + ffprobe
+      - name: Render animated scenes via GSAP + Remotion Stage + FFmpeg
+        env:
+          FFMPEG_CRF: ${{ inputs.ffmpeg_crf || '21' }}
         run: |
           node scripts/render-scene.mjs \
             "${{ inputs.project_path || 'projects/sample-story.json' }}" \
@@ -103,7 +94,7 @@ jobs:
         with:
           name: storyrig-render-${{ github.run_number }}
           path: output/final.mp4
-          retention-days: 3
+          retention-days: 7
           if-no-files-found: error
 
       - name: Optional archive to GitHub Release
@@ -114,4 +105,4 @@ jobs:
           TAG="video-r${{ github.run_number }}"
           gh release create "$TAG" output/final.mp4 \
             --title "StoryRig Render (Run ${{ github.run_number }})" \
-            --notes "Rendered automatically with StoryRig Studio."
+            --notes "Rendered automatically with StoryRig Studio (Edge TTS + Whisper + GSAP + Remotion + FFmpeg)."

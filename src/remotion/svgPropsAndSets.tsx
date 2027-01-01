@@ -1,13 +1,14 @@
 import React from "react";
 import type {
   BackgroundConfig,
-  BeatAction,
+  ActingVerb as BeatAction,
   CharacterEmotion,
   CharacterPose,
   CustomPropShape,
   CustomPropSpec,
   ExplainerVisual,
   SceneTransition,
+  SceneVisualOverlay,
   WordTimestamp,
 } from "../types";
 import { easeInOutCubic, easeOutBack } from "../lib/ikKinematics";
@@ -46,6 +47,9 @@ export const SvgBackground: React.FC<{
   const nearShift = parallaxX * 0.88;
 
   const isInterior =
+    bg.preset === "throne_room" ||
+    bg.preset === "sofa_night" ||
+    bg.preset === "sunny_counter" ||
     bg.preset === "bakery_interior" ||
     bg.preset === "cozy_room" ||
     bg.preset === "library_hall" ||
@@ -302,6 +306,152 @@ export const SvgBackground: React.FC<{
           </>
         )}
 
+        {bg.preset === "throne_room" && (
+          <>
+            {/* Rich burnt-orange palace wall */}
+            <rect x={0} y={0} width={w} height={horizonY} fill="#D95D14" />
+            <rect x={0} y={horizonY - h * 0.24} width={w} height={h * 0.24} fill="#C2410C" opacity={0.55} />
+            {/* Giant radiant royal sun disc behind throne */}
+            <g transform={`translate(${w * 0.5}, ${h * 0.26})`}>
+              {[0, 45, 90, 135, 180, 225, 270, 315].map((deg, idx) => (
+                <rect
+                  key={idx}
+                  x={-Math.min(w, h) * 0.022}
+                  y={-Math.min(w, h) * 0.3}
+                  width={Math.min(w, h) * 0.044}
+                  height={Math.min(w, h) * 0.11}
+                  rx={6}
+                  fill="#FACC15"
+                  opacity={idx % 2 === 0 ? 0.85 : 0.6}
+                  transform={`rotate(${deg})`}
+                />
+              ))}
+              <circle r={Math.min(w, h) * 0.21} fill="#FACC15" />
+              <circle r={Math.min(w, h) * 0.165} fill="#EA580C" />
+              <circle r={Math.min(w, h) * 0.125} fill="#FDE047" />
+            </g>
+            {/* Diamond frieze band along mid-wall */}
+            {Array.from({ length: 12 }, (_, i) => (
+              <polygon
+                key={i}
+                points={`${(i + 0.5) * (w / 12)},${horizonY - h * 0.14} ${(i + 0.5) * (w / 12) + 14},${horizonY - h * 0.115} ${(i + 0.5) * (w / 12)},${horizonY - h * 0.09} ${(i + 0.5) * (w / 12) - 14},${horizonY - h * 0.115}`}
+                fill="#FED7AA"
+                opacity={0.45}
+              />
+            ))}
+            {/* Royal blue & gold patterned hanging banners */}
+            {[w * 0.06, w * 0.82].map((bx, bIdx) => (
+              <g key={bIdx}>
+                <rect x={bx} y={0} width={w * 0.12} height={h * 0.44} fill="#1E2942" stroke="#341450" strokeWidth={3} />
+                {Array.from({ length: 5 }, (_, row) =>
+                  [0.24, 0.72].map((rx, col) => (
+                    <g key={`${row}_${col}`} transform={`translate(${bx + w * 0.12 * rx}, ${h * 0.05 + row * h * 0.075})`}>
+                      <rect x={-10} y={-8} width={20} height={5} fill="#FACC15" />
+                      <rect x={-5} y={-3} width={10} height={10} fill="#EA580C" />
+                      <rect x={-9} y={7} width={18} height={3} fill="#FACC15" />
+                    </g>
+                  ))
+                )}
+              </g>
+            ))}
+            {/* Ornate Golden Throne */}
+            <g transform={`translate(${w * 0.5}, ${horizonY})`}>
+              <rect x={-w * 0.18} y={-h * 0.29} width={w * 0.36} height={h * 0.29} rx={12} fill="#F59E0B" stroke="#92400E" strokeWidth={4} />
+              <rect x={-w * 0.145} y={-h * 0.26} width={w * 0.29} height={h * 0.22} rx={8} fill="#B91C1C" stroke="#78350F" strokeWidth={3} />
+              <circle cx={-w * 0.18} cy={-h * 0.29} r={Math.min(w, h) * 0.032} fill="#EA580C" />
+              <circle cx={w * 0.18} cy={-h * 0.29} r={Math.min(w, h) * 0.032} fill="#EA580C" />
+              <circle cx={0} cy={-h * 0.315} r={Math.min(w, h) * 0.025} fill="#FACC15" />
+              <rect x={-w * 0.22} y={-h * 0.04} width={w * 0.44} height={h * 0.06} rx={6} fill="#D97706" stroke="#92400E" strokeWidth={3} />
+            </g>
+          </>
+        )}
+
+        {bg.preset === "sofa_night" && (
+          <>
+            <rect x={0} y={0} width={w} height={horizonY} fill="#1E1B3A" />
+            {/* Moonlit double window */}
+            <rect
+              x={w * 0.08}
+              y={h * 0.14}
+              width={w * 0.28}
+              height={h * 0.3}
+              rx={10}
+              fill="#0B1124"
+              stroke="#4C4380"
+              strokeWidth={6}
+            />
+            <line x1={w * 0.22} y1={h * 0.14} x2={w * 0.22} y2={h * 0.44} stroke="#4C4380" strokeWidth={4} />
+            <circle cx={w * 0.29} cy={h * 0.21} r={Math.min(w, h) * 0.038} fill="#FEF3C7" />
+            {/* Plush Teal Sofa */}
+            <g transform={`translate(${w * 0.5}, ${horizonY + h * 0.02})`}>
+              <rect x={-w * 0.42} y={-h * 0.18} width={w * 0.84} height={h * 0.19} rx={22} fill="#11998E" stroke="#341450" strokeWidth={4} />
+              <rect x={-w * 0.46} y={-h * 0.11} width={w * 0.1} height={h * 0.16} rx={18} fill="#0F766E" stroke="#341450" strokeWidth={4} />
+              <rect x={w * 0.36} y={-h * 0.11} width={w * 0.1} height={h * 0.16} rx={18} fill="#0F766E" stroke="#341450" strokeWidth={4} />
+              <rect x={-w * 0.38} y={-h * 0.06} width={w * 0.76} height={h * 0.09} rx={12} fill="#14B8A6" stroke="#341450" strokeWidth={3} />
+            </g>
+          </>
+        )}
+
+        {bg.preset === "sunny_counter" && (
+          <>
+            <rect x={0} y={0} width={w} height={horizonY} fill="#E6CFA8" />
+            {/* Hanging Teal Pendant Lamp */}
+            <line x1={w * 0.5} y1={0} x2={w * 0.5} y2={h * 0.11} stroke="#341450" strokeWidth={3} />
+            <path
+              d={`M ${w * 0.42} ${h * 0.14} A ${w * 0.08} ${h * 0.05} 0 0 1 ${w * 0.58} ${h * 0.14} Z`}
+              fill="#3A9D8F"
+              stroke="#341450"
+              strokeWidth={2.5}
+            />
+            {/* Sunny Window */}
+            <rect x={w * 0.3} y={h * 0.19} width={w * 0.4} height={h * 0.28} rx={10} fill="#93C5FD" stroke="#F8FAFC" strokeWidth={8} />
+            <path d={`M ${w * 0.3} ${h * 0.42} Q ${w * 0.5} ${h * 0.35} ${w * 0.7} ${h * 0.42} L ${w * 0.7} ${h * 0.47} L ${w * 0.3} ${h * 0.47} Z`} fill="#4ADE80" />
+            <circle cx={w * 0.6} cy={h * 0.26} r={Math.min(w, h) * 0.04} fill="#FEF08A" />
+            <line x1={w * 0.5} y1={h * 0.19} x2={w * 0.5} y2={h * 0.47} stroke="#F8FAFC" strokeWidth={6} />
+            {/* Cute Mini Book Shelves */}
+            {[w * 0.08, w * 0.78].map((sx, i) => (
+              <g key={i} transform={`translate(${sx}, ${h * 0.28})`}>
+                <rect x={0} y={0} width={w * 0.14} height={6} rx={3} fill="#92400E" />
+                <rect x={w * 0.015} y={-24} width={w * 0.03} height={24} rx={3} fill="#EF4444" />
+                <rect x={w * 0.052} y={-28} width={w * 0.032} height={28} rx={3} fill="#0F766E" />
+                <rect x={w * 0.09} y={-22} width={w * 0.032} height={22} rx={3} fill="#F59E0B" />
+              </g>
+            ))}
+          </>
+        )}
+
+        {bg.preset === "barn_night" && (
+          <>
+            {/* Rolling Moonlit Hills */}
+            <path d={`M -40 ${horizonY} Q ${w * 0.25} ${horizonY - h * 0.14} ${w * 0.6} ${horizonY - h * 0.04} T ${w + 60} ${horizonY} L ${w + 60} ${h} L -40 ${h} Z`} fill="#243B55" />
+            {/* Pine tree silhouette */}
+            <polygon points={`${w * 0.85},${horizonY - h * 0.34} ${w * 0.76},${horizonY - h * 0.04} ${w * 0.94},${horizonY - h * 0.04}`} fill="#1B3A35" />
+            {/* Warm Red Barn */}
+            <g transform={`translate(${w * 0.26}, ${horizonY})`}>
+              <polygon points={`${-w * 0.24},${-h * 0.22} 0,${-h * 0.36} ${w * 0.24},${-h * 0.22} ${w * 0.24},0 ${-w * 0.24},0`} fill="#8B3A2B" stroke="#341450" strokeWidth={4} />
+              <rect x={-w * 0.05} y={-h * 0.26} width={w * 0.1} height={h * 0.06} rx={4} fill="#FDE047" stroke="#F8FAFC" strokeWidth={3} />
+              {/* Warm glowing open doorway */}
+              <rect x={-w * 0.13} y={-h * 0.16} width={w * 0.26} height={h * 0.16} fill="#FDBA74" />
+              <rect x={-w * 0.13} y={-h * 0.16} width={w * 0.26} height={h * 0.16} fill="#FEF08A" opacity={0.55} />
+              {/* Open barn doors */}
+              <rect x={-w * 0.24} y={-h * 0.16} width={w * 0.11} height={h * 0.16} fill="#6E2B20" stroke="#F8FAFC" strokeWidth={3} />
+              <rect x={w * 0.13} y={-h * 0.16} width={w * 0.11} height={h * 0.16} fill="#6E2B20" stroke="#F8FAFC" strokeWidth={3} />
+              <line x1={w * 0.13} y1={-h * 0.16} x2={w * 0.24} y2={0} stroke="#F8FAFC" strokeWidth={2.5} />
+              <line x1={w * 0.24} y1={-h * 0.16} x2={w * 0.13} y2={0} stroke="#F8FAFC" strokeWidth={2.5} />
+            </g>
+          </>
+        )}
+
+        {bg.preset === "moonlit_hill" && (
+          <>
+            {/* Giant Luminous Full Moon */}
+            <circle cx={w * 0.62} cy={h * 0.34} r={Math.min(w, h) * 0.24} fill="#FEF9C3" opacity={0.14} />
+            <circle cx={w * 0.62} cy={h * 0.34} r={Math.min(w, h) * 0.16} fill="#FEF9C3" />
+            {/* Sweeping misty hill */}
+            <path d={`M -40 ${horizonY + h * 0.04} Q ${w * 0.6} ${horizonY - h * 0.32} ${w + 60} ${horizonY - h * 0.18} L ${w + 60} ${h} L -40 ${h} Z`} fill="#2C4A47" />
+          </>
+        )}
+
         {(bg.preset === "forest_clearing" || bg.preset === "meadow_hills") && (
           <>
             <path
@@ -321,15 +471,37 @@ export const SvgBackground: React.FC<{
 
       {/* Floor / Ground Plane */}
       <g transform={`translate(${nearShift * 0.1}, 0)`}>
-        <rect x={0} y={horizonY} width={w} height={h - horizonY} fill={`url(#${groundGradId})`} />
-        <line
-          x1={0}
-          y1={horizonY}
-          x2={w}
-          y2={horizonY}
-          stroke={shadeHex(bg.groundColor, -24)}
-          strokeWidth={Math.max(2, h * 0.004)}
-        />
+        {bg.preset === "throne_room" ? (
+          <>
+            {/* Checkered warm palace floor */}
+            <rect x={0} y={horizonY} width={w} height={h - horizonY} fill="#B45309" />
+            <polygon
+              points={`${w * 0.22},${horizonY} ${w * 0.78},${horizonY} ${w * 0.92},${h} ${w * 0.08},${h}`}
+              fill="#B91C1C"
+              stroke="#FACC15"
+              strokeWidth={Math.max(4, w * 0.008)}
+            />
+          </>
+        ) : bg.preset === "sunny_counter" ? (
+          <>
+            <rect x={0} y={horizonY - h * 0.06} width={w} height={h - horizonY + h * 0.06} fill="#9A6035" stroke="#5C3317" strokeWidth={5} />
+            <rect x={w * 0.06} y={horizonY + h * 0.02} width={w * 0.24} height={h * 0.2} rx={8} fill="#824E2A" opacity={0.55} />
+            <rect x={w * 0.38} y={horizonY + h * 0.02} width={w * 0.24} height={h * 0.2} rx={8} fill="#824E2A" opacity={0.55} />
+            <rect x={w * 0.7} y={horizonY + h * 0.02} width={w * 0.24} height={h * 0.2} rx={8} fill="#824E2A" opacity={0.55} />
+          </>
+        ) : (
+          <>
+            <rect x={0} y={horizonY} width={w} height={h - horizonY} fill={`url(#${groundGradId})`} />
+            <line
+              x1={0}
+              y1={horizonY}
+              x2={w}
+              y2={horizonY}
+              stroke={shadeHex(bg.groundColor, -24)}
+              strokeWidth={Math.max(2, h * 0.004)}
+            />
+          </>
+        )}
       </g>
     </g>
   );
@@ -1056,6 +1228,293 @@ export const SvgSceneTransition: React.FC<{
   return <rect x={0} y={0} width={w} height={h} fill="#0B0F17" opacity={tCover} />;
 };
 
+// ============================================================================
+// 4. STORY-LITERAL VISUAL OVERLAYS (Matching high-density @PhindOut Shorts!)
+// ============================================================================
+
+export const SvgStoryOverlay: React.FC<{
+  overlay: SceneVisualOverlay;
+  w: number;
+  h: number;
+  localTime: number;
+  isPortrait: boolean;
+}> = ({ overlay, w, h, localTime, isPortrait }) => {
+  if (!overlay || overlay.type === "none") return null;
+  const s = isPortrait ? w / 540 : h / 540;
+  const ink = "#341450";
+  const pop = easeOutBack(Math.min(1, localTime / 0.36));
+
+  if (overlay.type === "prison_bars") {
+    const barCount = 5;
+    return (
+      <g pointerEvents="none">
+        {Array.from({ length: barCount }, (_, i) => {
+          const bx = (w / (barCount + 1)) * (i + 1);
+          const bw = 20 * s;
+          return (
+            <g key={i}>
+              <rect x={bx - bw / 2} y={0} width={bw} height={h} fill="#3F4252" stroke="#1E1B2B" strokeWidth={4 * s} />
+              <rect x={bx - bw * 0.22} y={0} width={bw * 0.28} height={h} fill="#6E748C" opacity={0.55} />
+            </g>
+          );
+        })}
+        <rect x={0} y={h * 0.14} width={w} height={18 * s} fill="#3F4252" stroke="#1E1B2B" strokeWidth={3.5 * s} />
+      </g>
+    );
+  }
+
+  if (overlay.type === "chat_bubbles") {
+    const msgs =
+      overlay.messages && overlay.messages.length > 0
+        ? overlay.messages.slice(0, 2)
+        : [overlay.label || "Hey. Rough day?", "I'm here for you"];
+    return (
+      <g>
+        {/* Floating circular caller avatar */}
+        <g transform={`translate(${w * 0.72}, ${h * 0.22}) scale(${Math.max(0.05, pop)})`}>
+          <circle r={48 * s} fill="#FDE6C4" stroke="#EA580C" strokeWidth={6 * s} />
+          <circle cy={-4 * s} r={22 * s} fill="#E8B896" stroke={ink} strokeWidth={2.8 * s} />
+          <path d={`M ${-22 * s} ${-8 * s} Q 0 ${-36 * s} ${22 * s} ${-8 * s} Z`} fill="#C2410C" />
+          <circle cx={-7 * s} cy={-4 * s} r={2.8 * s} fill={ink} />
+          <circle cx={7 * s} cy={-4 * s} r={2.8 * s} fill={ink} />
+          <path d={`M ${-7 * s} ${6 * s} Q 0 ${12 * s} ${7 * s} ${6 * s}`} fill="none" stroke={ink} strokeWidth={2.5 * s} strokeLinecap="round" />
+          <circle cx={34 * s} cy={30 * s} r={10 * s} fill="#2DD4BF" stroke="#0F172A" strokeWidth={2 * s} />
+        </g>
+        {/* Stacked warm orange message bubbles */}
+        {msgs.map((msg, idx) => {
+          const bw = Math.min(w * 0.62, Math.max(170 * s, msg.length * 10.5 * s + 36 * s));
+          const bh = 44 * s;
+          const by = h * (0.33 + idx * 0.085);
+          const bx = w * 0.56 - bw * 0.5 + idx * 24 * s;
+          const mPop = easeOutBack(Math.min(1, Math.max(0, (localTime - idx * 0.22) / 0.34)));
+          return (
+            <g key={idx} transform={`translate(${bx + bw / 2}, ${by + bh / 2}) scale(${Math.max(0.01, mPop)})`}>
+              <rect x={-bw / 2} y={-bh / 2} width={bw} height={bh} rx={22 * s} fill="#EA7B30" stroke="#7C2D12" strokeWidth={2.5 * s} />
+              <text
+                x={0}
+                y={6 * s}
+                textAnchor="middle"
+                fill="#FFFFFF"
+                fontFamily="Fredoka, Plus Jakarta Sans, sans-serif"
+                fontWeight={600}
+                fontSize={18 * s}
+              >
+                {msg.slice(0, 26)}
+              </text>
+            </g>
+          );
+        })}
+      </g>
+    );
+  }
+
+  if (overlay.type === "thought_bubble") {
+    const cx = w * 0.5;
+    const cy = h * (isPortrait ? 0.21 : 0.24);
+    const icon = overlay.icon || "teeth";
+    const floatY = Math.sin(localTime * 2.8) * 5 * s;
+    return (
+      <g transform={`translate(${cx}, ${cy + floatY}) scale(${Math.max(0.05, pop)})`}>
+        {/* Little trailing thought puffs */}
+        <circle cx={-12 * s} cy={78 * s} r={9 * s} fill="#FFFFFF" stroke={ink} strokeWidth={3.5 * s} />
+        <circle cx={-2 * s} cy={62 * s} r={14 * s} fill="#FFFFFF" stroke={ink} strokeWidth={3.5 * s} />
+        {/* Big fluffy cloud */}
+        <path
+          d={`M ${-98 * s} ${28 * s}
+              C ${-132 * s} ${18 * s}, ${-128 * s} ${-34 * s}, ${-90 * s} ${-40 * s}
+              C ${-82 * s} ${-76 * s}, ${-32 * s} ${-82 * s}, ${-8 * s} ${-62 * s}
+              C ${18 * s} ${-84 * s}, ${76 * s} ${-74 * s}, ${86 * s} ${-42 * s}
+              C ${132 * s} ${-36 * s}, ${134 * s} ${18 * s}, ${96 * s} ${30 * s}
+              C ${86 * s} ${62 * s}, ${32 * s} ${64 * s}, ${2 * s} ${48 * s}
+              C ${-28 * s} ${64 * s}, ${-84 * s} ${58 * s}, ${-98 * s} ${28 * s} Z`}
+          fill="#FFFFFF"
+          stroke={ink}
+          strokeWidth={4.5 * s}
+          strokeLinejoin="round"
+        />
+        {icon === "teeth" && (
+          <g fill="#F8FAFC" stroke={ink} strokeWidth={2.2 * s}>
+            {[
+              [-52, -20, -18],
+              [-18, 6, 22],
+              [22, -18, 12],
+              [52, 8, -28],
+              [-8, -32, 35],
+            ].map(([tx, ty, rot], i) => (
+              <path
+                key={i}
+                transform={`translate(${tx * s}, ${ty * s}) rotate(${rot}) scale(${s * 0.9})`}
+                d="M -10 -12 Q -10 -20 0 -14 Q 10 -20 10 -12 L 8 10 Q 5 18 0 6 Q -5 18 -8 10 Z"
+              />
+            ))}
+          </g>
+        )}
+        {icon === "coins" && (
+          <g>
+            {[[-36, 4], [0, -10], [36, 6], [-18, 18], [20, 18]].map(([tx, ty], i) => (
+              <circle key={i} cx={tx * s} cy={ty * s} r={16 * s} fill="#FACC15" stroke={ink} strokeWidth={3 * s} />
+            ))}
+          </g>
+        )}
+        {icon === "heart" && (
+          <path
+            d={`M 0 ${26 * s} C ${-52 * s} ${-4 * s}, ${-44 * s} ${-42 * s}, 0 ${-16 * s} C ${44 * s} ${-42 * s}, ${52 * s} ${-4 * s}, 0 ${26 * s} Z`}
+            fill="#F43F5E"
+            stroke={ink}
+            strokeWidth={3.8 * s}
+          />
+        )}
+        {icon === "bulb" && (
+          <g>
+            <circle cx={0} cy={-12 * s} r={24 * s} fill="#FDE047" stroke={ink} strokeWidth={3.5 * s} />
+            <rect x={-10 * s} y={10 * s} width={20 * s} height={16 * s} rx={4 * s} fill="#94A3B8" stroke={ink} strokeWidth={3 * s} />
+          </g>
+        )}
+        {icon === "crown" && (
+          <polygon
+            points={`${-36 * s},${16 * s} ${-44 * s},${-24 * s} ${-16 * s},${-2 * s} 0,${-32 * s} ${16 * s},${-2 * s} ${44 * s},${-24 * s} ${36 * s},${16 * s}`}
+            fill="#FACC15"
+            stroke={ink}
+            strokeWidth={3.6 * s}
+            strokeLinejoin="round"
+          />
+        )}
+        {icon === "star" && (
+          <polygon
+            points={`0,${-34 * s} ${10 * s},${-10 * s} ${36 * s},${-8 * s} ${16 * s},${10 * s} ${22 * s},${34 * s} 0,${20 * s} ${-22 * s},${34 * s} ${-16 * s},${10 * s} ${-36 * s},${-8 * s} ${-10 * s},${-10 * s}`}
+            fill="#FACC15"
+            stroke={ink}
+            strokeWidth={3.2 * s}
+          />
+        )}
+        {(icon === "key" || icon === "clock") && (
+          <text
+            x={0}
+            y={8 * s}
+            textAnchor="middle"
+            fill={ink}
+            fontFamily="Fredoka, Plus Jakarta Sans, sans-serif"
+            fontWeight={700}
+            fontSize={26 * s}
+          >
+            {overlay.label || icon.toUpperCase()}
+          </text>
+        )}
+      </g>
+    );
+  }
+
+  if (overlay.type === "label_pill") {
+    const label = (overlay.label || "SAVE").toUpperCase();
+    const pillW = Math.max(118 * s, label.length * 16 * s + 44 * s);
+    const pillH = 44 * s;
+    const bg = overlay.accentColor || "#99E2D0";
+    return (
+      <g transform={`translate(${w * 0.5}, ${h * (isPortrait ? 0.38 : 0.25)}) scale(${Math.max(0.05, pop)})`}>
+        <rect x={-pillW / 2} y={-pillH / 2} width={pillW} height={pillH} rx={22 * s} fill={bg} stroke={ink} strokeWidth={3.5 * s} />
+        <text
+          x={0}
+          y={8 * s}
+          textAnchor="middle"
+          fill="#1E102E"
+          fontFamily="Fredoka, Plus Jakarta Sans, sans-serif"
+          fontWeight={700}
+          fontSize={22 * s}
+        >
+          {label}
+        </text>
+      </g>
+    );
+  }
+
+  if (overlay.type === "coin_jar") {
+    const dropY = ((localTime * 110) % 72) * s;
+    const label = (overlay.label || "SAVE").toUpperCase();
+    return (
+      <g>
+        {/* Floating SAVE pill */}
+        <g transform={`translate(${w * 0.5}, ${h * (isPortrait ? 0.45 : 0.28)}) scale(${Math.max(0.05, pop)})`}>
+          <rect x={-58 * s} y={-20 * s} width={116 * s} height={40 * s} rx={20 * s} fill="#99E2D0" stroke={ink} strokeWidth={3 * s} />
+          <text x={0} y={7 * s} textAnchor="middle" fill="#1E102E" fontFamily="Fredoka, Plus Jakarta Sans, sans-serif" fontWeight={700} fontSize={20 * s}>
+            {label}
+          </text>
+        </g>
+        {/* Sparkling Glass Jar with animated dropping gold coin */}
+        <g transform={`translate(${w * 0.5}, ${h * 0.72})`}>
+          <path
+            d={`M ${-42 * s} ${-76 * s} L ${42 * s} ${-76 * s} L ${50 * s} ${-56 * s} L ${50 * s} ${4 * s} Q ${50 * s} ${18 * s} ${32 * s} ${18 * s} L ${-32 * s} ${18 * s} Q ${-50 * s} ${18 * s} ${-50 * s} ${4 * s} L ${-50 * s} ${-56 * s} Z`}
+            fill="#E0F2FE"
+            fillOpacity={0.62}
+            stroke="#FFFFFF"
+            strokeWidth={4 * s}
+          />
+          {/* Stacked gold coins */}
+          <ellipse cx={-20 * s} cy={6 * s} rx={18 * s} ry={7 * s} fill="#FACC15" stroke="#92400E" strokeWidth={2.2 * s} />
+          <ellipse cx={16 * s} cy={6 * s} rx={18 * s} ry={7 * s} fill="#FACC15" stroke="#92400E" strokeWidth={2.2 * s} />
+          <ellipse cx={0} cy={-2 * s} rx={18 * s} ry={7 * s} fill="#FDE047" stroke="#92400E" strokeWidth={2.2 * s} />
+          {/* Dropping coin */}
+          <ellipse cx={-6 * s} cy={-64 * s + dropY} rx={16 * s} ry={6.5 * s} fill="#FACC15" stroke="#92400E" strokeWidth={2.2 * s} />
+        </g>
+      </g>
+    );
+  }
+
+  if (overlay.type === "tether_metaphor") {
+    const label = (overlay.label || "HOW IT FEELS").toUpperCase();
+    const pillW = Math.max(150 * s, label.length * 14 * s + 40 * s);
+    return (
+      <g>
+        <g transform={`translate(${w * 0.5}, ${h * 0.34}) scale(${Math.max(0.05, pop)})`}>
+          <rect x={-pillW / 2} y={-21 * s} width={pillW} height={42 * s} rx={21 * s} fill="#F8E8DA" stroke={ink} strokeWidth={3 * s} />
+          <text x={0} y={7 * s} textAnchor="middle" fill="#1E102E" fontFamily="Fredoka, Plus Jakarta Sans, sans-serif" fontWeight={700} fontSize={19 * s}>
+            {label}
+          </text>
+        </g>
+        {/* Golden curved leash connecting two wrists */}
+        <path
+          d={`M ${w * 0.42} ${h * 0.54} Q ${w * 0.5} ${h * 0.68} ${w * 0.62} ${h * 0.66}`}
+          fill="none"
+          stroke="#FACC15"
+          strokeWidth={8 * s}
+          strokeLinecap="round"
+        />
+        <circle cx={w * 0.42} cy={h * 0.54} r={14 * s} fill="none" stroke="#FACC15" strokeWidth={6 * s} />
+        <circle cx={w * 0.62} cy={h * 0.66} r={13 * s} fill="none" stroke="#FACC15" strokeWidth={6 * s} />
+      </g>
+    );
+  }
+
+  if (overlay.type === "heart_badge") {
+    const pulse = 1 + 0.08 * Math.sin(localTime * 5);
+    return (
+      <g transform={`translate(${w * 0.5}, ${h * 0.25}) scale(${Math.max(0.05, pop * pulse)})`}>
+        <path
+          d={`M 0 ${34 * s} C ${-58 * s} ${-2 * s}, ${-48 * s} ${-48 * s}, 0 ${-18 * s} C ${48 * s} ${-48 * s}, ${58 * s} ${-2 * s}, 0 ${34 * s} Z`}
+          fill="#EF4444"
+          stroke={ink}
+          strokeWidth={4 * s}
+        />
+        <path d={`M ${-22 * s} ${-20 * s} Q ${-14 * s} ${-28 * s} ${-8 * s} ${-18 * s}`} fill="none" stroke="#FFFFFF" strokeWidth={4 * s} strokeLinecap="round" opacity={0.7} />
+      </g>
+    );
+  }
+
+  if (overlay.type === "moon_silhouette") {
+    // Sleek perched wolf/fox silhouette against huge luminous full moon (matches 120410!)
+    return (
+      <g transform={`translate(${w * 0.62}, ${h * 0.38}) scale(${s * 1.15})`}>
+        <path
+          d="M -68 58 Q -34 38 -8 10 L 14 -34 L 22 -58 L 32 -36 L 44 -54 L 46 -26 L 78 -14 Q 82 -4 62 0 L 42 6 L 34 46 L 48 62 L 26 62 L 16 26 L -4 62 L -36 62 Q -56 68 -68 58 Z"
+          fill="#1B1228"
+        />
+      </g>
+    );
+  }
+
+  return null;
+};
+
+// Bold outlined word-pop captions matching viral YouTube Shorts (@PhindOut)
 export const SvgCaptions: React.FC<{
   text: string;
   localTime: number;
@@ -1065,7 +1524,18 @@ export const SvgCaptions: React.FC<{
   h: number;
   isPortrait: boolean;
   wordTimestamps?: WordTimestamp[];
-}> = ({ text, localTime, capStart, capEnd, w, h, isPortrait, wordTimestamps }) => {
+  highlightColor?: string;
+}> = ({
+  text,
+  localTime,
+  capStart,
+  capEnd,
+  w,
+  h,
+  isPortrait,
+  wordTimestamps,
+  highlightColor = "#FDE047",
+}) => {
   const timedWords = resolveCaptionWordTimings(text, capStart, capEnd, wordTimestamps);
   if (timedWords.length === 0) return null;
 
@@ -1074,39 +1544,31 @@ export const SvgCaptions: React.FC<{
     activeIdx = localTime < timedWords[0].startSec ? 0 : timedWords.length - 1;
   }
 
-  const maxPerGroup = isPortrait ? 4 : 7;
+  const maxPerGroup = isPortrait ? 3 : 5;
   const groupStart = Math.floor(activeIdx / maxPerGroup) * maxPerGroup;
   const group = timedWords.slice(groupStart, groupStart + maxPerGroup);
-  const fullLine = group.map((g) => g.word).join(" ");
-  const fontSize = Math.round(isPortrait ? w * 0.044 : h * 0.042);
-  const boxW = Math.min(w * 0.88, Math.max(220, fullLine.length * fontSize * 0.62 + 44));
-  const boxH = fontSize * 1.7;
-  const boxY = isPortrait ? h * 0.84 : h * 0.86;
+  const fontSize = Math.round(isPortrait ? w * 0.072 : h * 0.068);
+  const yPos = isPortrait ? h * 0.85 : h * 0.88;
+  const strokeW = Math.max(6, Math.round(fontSize * 0.22));
 
   return (
-    <g>
-      <rect
-        x={(w - boxW) / 2}
-        y={boxY}
-        width={boxW}
-        height={boxH}
-        rx={12}
-        fill="rgba(11, 15, 23, 0.82)"
-        stroke="rgba(51, 65, 85, 0.7)"
-        strokeWidth={1.5}
-      />
+    <g pointerEvents="none">
       <text
         x={w / 2}
-        y={boxY + boxH * 0.66}
+        y={yPos}
         textAnchor="middle"
-        fontFamily="Plus Jakarta Sans, DM Sans, sans-serif"
+        fontFamily="Fredoka, Plus Jakarta Sans, sans-serif"
         fontWeight={700}
         fontSize={fontSize}
+        stroke="#1C0C2E"
+        strokeWidth={strokeW}
+        strokeLinejoin="round"
+        style={{ paintOrder: "stroke fill" }}
       >
         {group.map((item, idx) => {
           const isCurrent = groupStart + idx === activeIdx;
           return (
-            <tspan key={idx} fill={isCurrent ? "#FBBF24" : "#F8FAFC"}>
+            <tspan key={idx} fill={isCurrent ? highlightColor : "#FFFFFF"}>
               {idx > 0 ? " " : ""}
               {item.word}
             </tspan>
